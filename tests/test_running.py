@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import sys
 from dataclasses import replace
 from decimal import Decimal as D
 
@@ -227,6 +228,7 @@ async def test_mt5_loop_connects_reads_and_reports_a_lost_terminal(monkeypatch):
 async def test_mt5_without_the_program_explains_itself(monkeypatch):
     state = MarketState(INSTRUMENTS["XAUUSD"])
     monkeypatch.setattr(mt5_readonly.keyring, "get_password", lambda *_: "x")
+    monkeypatch.setitem(sys.modules, "MetaTrader5", None)
     with pytest.raises(mt5_readonly.Mt5Error, match="Windows"):
         mt5_readonly.Mt5Feed(state, 1, "S", "XAUUSD").connect()
 

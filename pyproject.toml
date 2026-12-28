@@ -78,3 +78,9 @@ paths = ["marketmind"]
 min_confidence = 70
 ignore_names = ["options", "enable"]
 exclude = ["marketmind/web"]
+
+[tool.mutmut]
+paths_to_mutate = ["marketmind/risk/", "marketmind/ledger/", "marketmind/paper/", "marketmind/book/"]
+tests_dir = ["tests/test_money.py", "tests/test_flow_book.py", "tests/test_engine.py", "tests/test_running.py"]
+also_copy = ["marketmind", "tests"]
+pytest_add_cli_args = ["-p", "no:randomly", "-x", "-q", "-m", "not slow"]

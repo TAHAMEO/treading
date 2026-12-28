@@ -16,6 +16,23 @@ $env:UV_LINK_MODE = 'copy'
 # Company and antivirus networks often use their own certificates, which Windows already trusts.
 $env:UV_SYSTEM_CERTS = '1'
 
+# Plain .NET calls, because some computers cannot load PowerShell's own Get-FileHash and Expand-Archive.
+function Get-Sha256($path) {
+    $hash = [Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($path))
+    return [BitConverter]::ToString($hash).Replace('-', '')
+}
+function Expand-Zip($zip, $folder) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+    try {
+        foreach ($entry in $archive.Entries) {
+            if (-not $entry.Name) { continue }
+            $target = Join-Path $folder $entry.FullName
+            [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target)) | Out-Null
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $target, $true)
+        }
+    } finally { $archive.Dispose() }
+}
 function Step($text) { Write-Host "  $text" }
 
 try {
@@ -26,8 +43,8 @@ try {
         Step 'Step 1 of 3: getting the installer tool (uv, free and open source)'
         $zip = Join-Path $home_ 'uv.zip'
         Invoke-WebRequest -UseBasicParsing 'https://github.com/astral-sh/uv/releases/download/@UV_VERSION@/uv-x86_64-pc-windows-msvc.zip' -OutFile $zip
-        if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '@UV_SHA256@') { Remove-Item $zip; throw 'The downloaded installer tool was damaged or changed. Try again.' }
-        Expand-Archive -Force $zip (Join-Path $home_ 'uv')
+        if ((Get-Sha256 $zip) -ne '@UV_SHA256@') { Remove-Item $zip; throw 'The downloaded installer tool was damaged or changed. Try again.' }
+        Expand-Zip $zip (Join-Path $home_ 'uv')
         Remove-Item $zip
     }
 
@@ -41,10 +58,10 @@ try {
         $data = $text.Substring($text.LastIndexOf($mark) + $mark.Length) -replace '[^A-Za-z0-9+/=]', ''
         $zip = Join-Path $home_ 'app.zip'
         [IO.File]::WriteAllBytes($zip, [Convert]::FromBase64String($data))
-        if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '@PAYLOAD_SHA256@') { Remove-Item $zip; throw 'This file is damaged. Get a fresh copy.' }
+        if ((Get-Sha256 $zip) -ne '@PAYLOAD_SHA256@') { Remove-Item $zip; throw 'This file is damaged. Get a fresh copy.' }
         # Only program files are replaced. Your records live in the "data" folder next to it.
         foreach ($old in 'marketmind', 'docs') { $p = Join-Path $app $old; if (Test-Path $p) { Remove-Item -Recurse -Force $p } }
-        Expand-Archive -Force $zip $app
+        Expand-Zip $zip $app
         Remove-Item $zip
         Step 'Step 3 of 3: installing Python and the parts MarketMind uses (a few minutes, first time only)'
         & $uv sync --frozen --no-dev --no-progress --project $app

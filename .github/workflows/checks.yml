@@ -7,7 +7,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: MarketMind.bat installs and starts on a clean Windows
         shell: pwsh
         run: ./scripts/try_on_windows.ps1
