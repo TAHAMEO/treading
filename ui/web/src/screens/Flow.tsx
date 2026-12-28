@@ -3,7 +3,7 @@ import { Footprint, Heatmap, Ladder, Tape, wallText } from "../charts/flow";
 import { LineChart } from "../charts/line";
 import { Chip, Panel, Segmented, Skeleton, Stat, StatusChip, Unavailable } from "../design/components";
 import { useFlow, useLargeTraders, useLive } from "../lib/api";
-import { amount, atClock, atDay, atShort, percent, price, share, signed } from "../lib/format";
+import { amount, atClock, atShort, atUtcDay, percent, price, share, signed } from "../lib/format";
 import type { Instrument, Overview, Status } from "../lib/types";
 import { useInstrument } from "./shared";
 
@@ -48,7 +48,7 @@ function FlowBody({ inst }: { inst: Instrument }) {
               {flow?.status.open_interest.status === "VERIFIED" && oi[0]!.points.length > 1 ? <LineChart series={oi} height={190} format={compact} label="Open interest" /> : none(flow?.status.open_interest, 190)}
             </Panel>
           </div>
-          {inst.is_gold && <Panel title="How large funds are positioned" help="traders" flush actions={traders?.weeks.length ? <span className="tiny faint">week of {atDay(traders.weeks.at(-1)![0])}</span> : undefined}>
+          {inst.is_gold && <Panel title="How large funds are positioned" help="traders" flush actions={traders?.weeks.length ? <span className="tiny faint">week of {atUtcDay(traders.weeks.at(-1)![0])}</span> : undefined}>
             {traders?.weeks.length ? <><LineChart series={weeks} height={190} format={compact} label="Net fund positions in COMEX gold" zero />{traders.rank !== null && <p className="small muted" style={{ padding: "10px 16px 14px" }}>Higher than {share(traders.rank)} of the weeks shown. Extremes can last for months.</p>}</> : <Unavailable status="NOT_CONNECTED" text={traders?.error || "The weekly report has not been loaded yet."} />}
           </Panel>}
         </div>

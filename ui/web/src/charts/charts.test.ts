@@ -1,8 +1,9 @@
 import * as fc from "fast-check";
 import { expect, it, vi } from "vitest";
 
-vi.mock("lightweight-charts", () => ({ LineStyle: {}, CandlestickSeries: {}, LineSeries: {}, CrosshairMode: {}, createChart: vi.fn(), createSeriesMarkers: vi.fn() }));
-const { knownAt } = await import("./price");
+vi.mock("lightweight-charts", () => ({ LineStyle: {}, CandlestickSeries: {}, LineSeries: {}, CrosshairMode: {}, TickMarkType: { Year: 0, Month: 1, DayOfMonth: 2, Time: 3, TimeWithSeconds: 4 }, createChart: vi.fn(), createSeriesMarkers: vi.fn() }));
+const { TickMarkType } = await import("lightweight-charts");
+const { knownAt, tick } = await import("./price");
 const { niceStep } = await import("./canvas");
 
 const event = fc.record({
@@ -19,6 +20,15 @@ it("replay never shows anything that was not known yet", () => {
       if (e.ended_ts !== null) expect(e.ended_ts).toBeLessThanOrEqual(now);
     }
   }));
+});
+
+it("labels the time axis in local time, and daily candles by their own date", () => {
+  const midnightUtc = Date.UTC(2026, 6, 14);
+  expect(tick(midnightUtc, TickMarkType.DayOfMonth, true)).toBe("14 Jul");
+  const local = new Date(midnightUtc);
+  const minute = `${String(local.getHours()).padStart(2, "0")}:${String(local.getMinutes()).padStart(2, "0")}`;
+  expect(tick(midnightUtc, TickMarkType.Time, false)).toBe(minute);
+  expect(tick(midnightUtc, TickMarkType.DayOfMonth, false)).toBe(minute === "00:00" ? "14 Jul" : `${local.getDate()} Jul ${minute}`);
 });
 
 it("axis steps are round and give a sensible number of lines", () => {

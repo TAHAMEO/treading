@@ -242,8 +242,12 @@ async def test_engine_starts_and_stops_cleanly(tmp_path):
     assert c.run("mt5-switch-on", "UPDATE_SETTINGS", {"changes": {"mt5_login": 5, "mt5_server": "S", "mt5_enabled": True}})[
         "ok"
     ]
-    await asyncio.sleep(0.2)
-    assert "MT5" in e.states["XAUUSD"].message or "password" in e.states["XAUUSD"].message
+    assert e.states["XAUUSD"].message == "Connecting to MT5."
+    for _ in range(100):
+        await asyncio.sleep(0.1)
+        if e.states["XAUUSD"].message != "Connecting to MT5.":
+            break
+    assert "password" in e.states["XAUUSD"].message.lower() or "Windows" in e.states["XAUUSD"].message
     await e.stop()
     again = Engine(tmp_path, online=False)
     assert again.settings.mt5_login == 5

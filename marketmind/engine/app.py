@@ -135,6 +135,7 @@ class Engine:
         if not s.mt5_enabled or s.mt5_login is None:
             state.message = "MT5 is not connected. You can connect it in Settings (Windows only)."
             return
+        state.message = "Connecting to MT5."
         self._spawn("mt5", mt5_readonly.Mt5Feed(state, s.mt5_login, s.mt5_server, s.mt5_symbol).run)
 
     async def _loop(self) -> None:

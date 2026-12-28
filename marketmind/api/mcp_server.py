@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from typing import Any, Literal
 
@@ -103,4 +104,5 @@ def build() -> MCPServer:
 
 
 def main() -> None:
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     build().run("stdio")

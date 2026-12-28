@@ -60,6 +60,9 @@ const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-dig
 const short = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
 export const atClock = (ts: number | null | undefined) => (ts ? clock.format(ts) : DASH);
+const utcDay = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+/** Days that are UTC days in the data (daily candles, forecasts, weekly reports) keep their own date everywhere. */
+export const atUtcDay = (ts: number | null | undefined) => (ts ? utcDay.format(ts) : DASH);
 export const atMinute = (ts: number) => clock.format(ts).slice(0, 5);
 export const atShort = (ts: number | null | undefined) => (ts ? short.format(ts) : DASH);
 export const atDay = (ts: number | null | undefined) => (ts ? day.format(ts) : DASH);

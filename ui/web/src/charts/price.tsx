@@ -1,9 +1,9 @@
 import {
   type CandlestickData, CandlestickSeries, createChart, createSeriesMarkers, CrosshairMode, type IChartApi, type IPrimitivePaneRenderer, type IPrimitivePaneView,
-  type ISeriesApi, type ISeriesMarkersPluginApi, type ISeriesPrimitive, type LineData, LineSeries, LineStyle, type SeriesAttachedParameter, type SeriesMarker, type Time, type UTCTimestamp, type WhitespaceData,
+  type ISeriesApi, type ISeriesMarkersPluginApi, type ISeriesPrimitive, type LineData, LineSeries, LineStyle, type SeriesAttachedParameter, type SeriesMarker, TickMarkType, type Time, type UTCTimestamp, type WhitespaceData,
 } from "lightweight-charts";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { atShort, DASH, price as fmtPrice, amount } from "../lib/format";
+import { atMinute, atShort, atUtcDay, DASH, price as fmtPrice, amount } from "../lib/format";
 import { type OverlayName, useUi } from "../lib/store";
 import type { BarRow, ChartData, StructureEvent } from "../lib/types";
 import { readPalette } from "./canvas";
@@ -53,6 +53,14 @@ export function knownAt(events: StructureEvent[], ts: number): StructureEvent[] 
   return events.filter((e) => e.confirm_ts <= ts).map((e) => (e.ended_ts !== null && e.ended_ts > ts ? { ...e, ended_ts: null } : e));
 }
 
+/** Axis labels in the owner's own time zone. Daily candles are UTC days and keep that date. */
+export function tick(ts: number, type: TickMarkType, daily: boolean): string {
+  if (daily) return atUtcDay(ts).replace(/ \d{4}$/, "");
+  const minute = atMinute(ts);
+  if (type === TickMarkType.Time || type === TickMarkType.TimeWithSeconds) return minute;
+  return minute === "00:00" ? atShort(ts).replace(/,.*/, "") : atShort(ts).replace(",", "");
+}
+
 const TEXT_GAP = 9;
 /** Words only where they fit. Every mark also appears in the table below the chart. */
 const roomy = (all: StructureEvent[], i: number, step: number) => (all[i + 1]?.confirm_ts ?? Infinity) - all[i]!.confirm_ts > TEXT_GAP * step;
@@ -62,6 +70,7 @@ interface Props { data: ChartData; minute?: BarRow; height: number; decimals: nu
 export function PriceChart({ data, height, decimals, replay, levels, minute }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const chart = useRef<{ api: IChartApi; candles: ISeriesApi<"Candlestick">; lines: ISeriesApi<"Line">[]; marks: ISeriesMarkersPluginApi<Time>; zones: Zones } | null>(null);
+  const daily = data.timeframe === "1d";
   const theme = useUi((s) => s.theme);
   const overlays = useUi((s) => s.overlays);
   const [hover, setHover] = useState<number | null>(null);
@@ -78,11 +87,12 @@ export function PriceChart({ data, height, decimals, replay, levels, minute }: P
 
   useEffect(() => {
     if (!box.current) return;
+    const stamp = daily ? atUtcDay : atShort;
     const api = createChart(box.current, {
       autoSize: true,
       crosshair: { mode: CrosshairMode.Normal },
-      timeScale: { timeVisible: true, rightOffset: 6, barSpacing: 8 },
-      localization: { timeFormatter: (t: Time) => atShort(Number(t) * 1000) },
+      timeScale: { timeVisible: true, tickMarkFormatter: (t: Time, type: TickMarkType) => tick(Number(t) * 1000, type, daily), rightOffset: 6, barSpacing: 8 },
+      localization: { timeFormatter: (t: Time) => stamp(Number(t) * 1000) },
       layout: { fontFamily: '"JetBrains Mono Variable", monospace', fontSize: 11, attributionLogo: true },
     });
     const candles = api.addSeries(CandlestickSeries, { priceFormat: { type: "price", precision: decimals, minMove: 10 ** -decimals } });
@@ -95,7 +105,7 @@ export function PriceChart({ data, height, decimals, replay, levels, minute }: P
       chart.current = null;
       api.remove();
     };
-  }, [decimals]);
+  }, [decimals, daily]);
 
   useEffect(() => {
     const c = chart.current;
@@ -109,14 +119,14 @@ export function PriceChart({ data, height, decimals, replay, levels, minute }: P
     });
     c.candles.applyOptions({ upColor: p.up, downColor: p.down, wickUpColor: p.up, wickDownColor: p.down, borderVisible: true, borderUpColor: p.up, borderDownColor: p.down });
     LINES.forEach(([, , tone], i) => c.lines[i]?.applyOptions({ color: p[tone] }));
-  }, [theme, decimals]);
+  }, [theme, decimals, daily]);
 
   const candleData = useMemo(() => {
     const p = readPalette();
     return bars.map(([ts, open, high, low, close, , closed]): CandlestickData => ({ time: sec(ts), open, high, low, close, ...(closed ? {} : { color: "transparent", borderColor: p.ink3, wickColor: p.ink3 }) }));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the theme changes what readPalette returns
   }, [bars, theme]);
-  useEffect(() => { chart.current?.candles.setData(candleData); }, [candleData, decimals]);
+  useEffect(() => { chart.current?.candles.setData(candleData); }, [candleData, decimals, daily]);
 
   const first = useRef("");
   useEffect(() => {
@@ -140,7 +150,7 @@ export function PriceChart({ data, height, decimals, replay, levels, minute }: P
       }
       chart.current?.lines[i]?.setData(rows);
     });
-  }, [data.lines, lineTs, overlays, lastTs, decimals]);
+  }, [data.lines, lineTs, overlays, lastTs, decimals, daily]);
 
   const now = replay ?? Number.MAX_SAFE_INTEGER;
   const events = useMemo(() => knownAt(data.events, now), [data.events, now]);
@@ -161,7 +171,7 @@ export function PriceChart({ data, height, decimals, replay, levels, minute }: P
       : [];
     const s = getComputedStyle(document.documentElement);
     c.zones.update(zones, [s.getPropertyValue("--up-soft"), s.getPropertyValue("--down-soft")]);
-  }, [events, overlays, theme, lastTs, data.step, decimals]);
+  }, [events, overlays, theme, lastTs, data.step, decimals, daily]);
 
   const levelKey = JSON.stringify([levels, overlays.value && replay === null ? [data.vwap, data.profile?.poc, data.profile?.value_low, data.profile?.value_high] : []]);
   useEffect(() => {
@@ -173,14 +183,14 @@ export function PriceChart({ data, height, decimals, replay, levels, minute }: P
     const all = [...own.map((l) => ({ ...l, color: p.ink })), ...value.flatMap((v, i) => (v ? [{ price: v, title: names[i]!, color: p.info }] : []))];
     const made = all.map((l) => c.candles.createPriceLine({ price: l.price, title: l.title, color: l.color, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true }));
     return () => { if (chart.current === c) made.forEach((m) => c.candles.removePriceLine(m)); };
-  }, [levelKey, theme, decimals]);
+  }, [levelKey, theme, decimals, daily]);
 
   const row = (hover !== null ? bars.find((b) => b[0] === hover) : undefined) ?? bars.at(-1);
   const show = (v: number | undefined) => (v === undefined ? DASH : fmtPrice(v, decimals));
   return (
     <div>
       <div className="row wrap small num" style={{ padding: "8px 16px", minHeight: 36, gap: 14 }} aria-live="off">
-        <span className="faint">{atShort(row?.[0])}</span>
+        <span className="faint">{(daily ? atUtcDay : atShort)(row?.[0])}</span>
         <span><span className="faint">Open</span> {show(row?.[1])}</span><span><span className="faint">High</span> {show(row?.[2])}</span>
         <span><span className="faint">Low</span> {show(row?.[3])}</span><span><span className="faint">Close</span> {show(row?.[4])}</span>
         <span><span className="faint">Volume</span> {amount(row?.[5])}</span>

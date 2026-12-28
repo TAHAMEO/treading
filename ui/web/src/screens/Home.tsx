@@ -3,9 +3,9 @@ import { type SubmitEvent, useState } from "react";
 import { Sparkline } from "../charts/line";
 import { Chip, Empty, Field, LiveNumber, Panel, Result, Stat, StatusChip } from "../design/components";
 import { useCommand } from "../lib/api";
-import { atDay, atShort, money, percent, price, share } from "../lib/format";
+import { atShort, atUtcDay, money, percent, price, share } from "../lib/format";
 import { useUi } from "../lib/store";
-import type { Instrument, Overview } from "../lib/types";
+import type { Instrument, Job, Overview } from "../lib/types";
 import { useInstrument } from "./shared";
 
 function Markets({ o }: { o: Overview }) {
@@ -37,20 +37,22 @@ function Markets({ o }: { o: Overview }) {
   );
 }
 
-function Range({ i }: { i: Instrument }) {
+function Range({ i, job }: { i: Instrument; job: Job }) {
   const f = i.forecast;
   const today = i.closes;
   const now = Number(i.bid ?? today.at(-1) ?? 0);
+  const { send, busy } = useCommand();
+  const real = i.symbol.endsWith("-PERP");
   return (
     <Panel title="How far price may travel" help="range">
-      {!f ? <Empty action={undefined}>The app needs about 100 days of {i.name} history to work this out. You can download it in Research.</Empty> : (
+      {!f ? <Empty action={real ? <button className="btn" disabled={busy || job.running} onClick={() => void send("DOWNLOAD_HISTORY", { symbol: i.symbol })}>{job.running ? job.text : "Download history"}</button> : undefined}>{real ? `The app works this out from ${i.name} history. Downloading it takes about half a minute and is free.` : "This needs real price history, which is available for the OKX markets."}</Empty> : (
         <div className="stack">
           <div className="stats">
             <Stat label="Typical day"><span className="num">{price(f.typical_pct, 2)}%</span></Stat>
             <Stat label="Wide day"><span className="num">{price(f.wide_pct, 2)}%</span></Stat>
             <Stat label="In price, typical"><span className="num">{price((now * f.typical_pct) / 100, i.decimals)}</span></Stat>
           </div>
-          <p className="small muted">For {atDay(f.for_day)}, from the day's high to its low. No direction is implied. Tested on {f.scored_days} past days: the range stayed inside "wide" on {share(f.inside_wide)} of them, and the forecast's error was {f.better_than_naive ? `${share(1 - f.error / f.naive_error)} smaller than` : "no better than"} simply repeating recent days.</p>
+          <p className="small muted">For {atUtcDay(f.for_day)}, from the day's high to its low. No direction is implied. Tested on {f.scored_days} past days: the range stayed inside "wide" on {share(f.inside_wide)} of them, and the forecast's error was {f.better_than_naive ? `${share(1 - f.error / f.naive_error)} smaller than` : "no better than"} simply repeating recent days.</p>
         </div>
       )}
     </Panel>
@@ -132,7 +134,7 @@ export function HomeScreen({ o }: { o: Overview }) {
     <div className="page">
       <header><h1>Home</h1></header>
       <div className="cols main-side">
-        <div className="stack"><Markets o={o} /><div className="cols two"><Range i={inst} /><Calculator inst={inst} equity={a.equity} /></div></div>
+        <div className="stack"><Markets o={o} /><div className="cols two"><Range i={inst} job={o.job} /><Calculator inst={inst} equity={a.equity} /></div></div>
         <div className="stack">
           <Panel title={account === "PAPER" ? "Paper account" : "Practice account"} help="paper" actions={<button className="btn sm" onClick={() => go("paper")}>Open</button>}>
             {empty ? <Empty action={<button className="btn solid" onClick={() => go("paper")}>Add starting money</button>}>This account is empty. Give it some pretend money to begin.</Empty> : <>
