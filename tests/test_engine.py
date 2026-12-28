@@ -51,6 +51,7 @@ def w(tmp_path, monkeypatch):
     world = World(tmp_path, clock)
     yield world
     world.e.db.close()
+    world.e.market_db.close()
 
 
 def funded(w, **trade):

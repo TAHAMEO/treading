@@ -6,7 +6,7 @@ node_modules/
 .ruff_cache/
 .pytest_cache/
 .hypothesis/
-.coverage
+.coverage*
 htmlcov/
 mutants/
 /data/

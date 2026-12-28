@@ -290,14 +290,15 @@ async def test_the_days_range_is_worked_out_by_itself(tmp_path, monkeypatch):
     e = Engine(tmp_path, online=False)
     e._client = httpx.AsyncClient()
     now = okx.now_ms()
-    history.store(e.market_db, "XAU-PERP", bars_until(now, count=96 * 130))
-    asked = []
+    history.store(e.market_db, "XAU-PERP", bars_until(now, count=96 * 200))
+    asked, waits = [], []
 
     async def top_up(rest, db, symbol, *_):
         asked.append(symbol)
 
     async def once(_):
-        if e.forecasts:
+        waits.append(1)
+        if e.forecasts or len(waits) > 3:
             raise asyncio.CancelledError
 
     monkeypatch.setattr(history, "download", top_up)

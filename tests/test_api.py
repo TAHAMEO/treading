@@ -5,6 +5,7 @@ import io
 import json
 import re
 import zipfile
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -65,9 +66,10 @@ def test_live_socket(client):
 
 
 def test_money_travels_as_text(client):
+    before = Decimal(client.get("/api/records").json()["ledgers"]["REAL_RECORD"]["balance"])
     assert send(client, "ADD_ENTRY", 1, ledger="REAL_RECORD", kind="DEPOSIT", amount="0.1").json()["ok"]
     assert send(client, "ADD_ENTRY", 2, ledger="REAL_RECORD", kind="DEPOSIT", amount="0.2").json()["ok"]
-    assert client.get("/api/records").json()["ledgers"]["REAL_RECORD"]["balance"] == "0.3"
+    assert client.get("/api/records").json()["ledgers"]["REAL_RECORD"]["balance"] == str(before + Decimal("0.3"))
 
 
 def test_calculator(client):

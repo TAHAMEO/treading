@@ -67,6 +67,7 @@ def main() -> int:
         ("Screen unit tests", ["npx", "vitest", "run"], WEB),
         ("Unused screen code", ["npx", "knip"], WEB),
         ("Known holes, screens", ["npm", "audit", "--audit-level=moderate"], WEB),
+        ("One file is current", [py, "scripts/build_single_file.py", "--check"], ROOT),
         ("Screens built from source", [py, "scripts/web_is_current.py"], ROOT),
     ]
     tests = ("Python tests", [py, "-m", "pytest", "-n", "3", "--cov", "-p", "randomly", f"--randomly-seed={o.seed}"], ROOT)

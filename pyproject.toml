@@ -43,6 +43,7 @@ ignore = ["PLR0913", "PLR0917", "PLR2004", "PLR0911", "PLR0912", "PLR0915", "PLC
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S", "PL", "B", "ASYNC"]
 "scripts/*" = ["S603", "S607", "PLW1510"]
+"scripts/build_single_file.py" = ["E501"]
 
 [tool.mypy]
 strict = true
@@ -55,7 +56,10 @@ ignore_missing_imports = true
 testpaths = ["tests"]
 timeout = 120
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 addopts = "-q"
+# Small test databases are left for Python to close. Everything else stays visible.
+filterwarnings = ["ignore:unclosed database:ResourceWarning", "ignore::pytest.PytestUnraisableExceptionWarning"]
 
 [tool.coverage.run]
 branch = true

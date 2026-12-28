@@ -1,0 +1,24 @@
+name: checks
+on: [push]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: MarketMind.bat installs and starts on a clean Windows
+        shell: pwsh
+        run: ./scripts/try_on_windows.ps1
+      - name: Python tests on Windows
+        if: always()
+        shell: pwsh
+        run: |
+          pip install uv
+          uv run pytest -n 4 2>&1 | Tee-Object out.txt
+          if ($LASTEXITCODE) {
+            Select-String -Path out.txt -Pattern '^(FAILED|ERROR|E  )' | Select-Object -First 9 | ForEach-Object { "::error::$($_.Line)" }
+            exit 1
+          }
+          "::notice::$(Select-String -Path out.txt -Pattern 'passed' | Select-Object -Last 1 | ForEach-Object Line)"
