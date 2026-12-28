@@ -1,0 +1,148 @@
+"""The local server, the Claude connection and the safety scan."""
+
+import ast
+import io
+import json
+import re
+import zipfile
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from marketmind.api import claude_setup, mcp_server
+from marketmind.api.server import create_app
+from marketmind.engine.app import Engine
+
+HEADERS = {"X-MarketMind": "1"}
+SRC = Path(__file__).parent.parent / "marketmind"
+
+
+@pytest.fixture(scope="module")
+def client(tmp_path_factory):
+    engine = Engine(tmp_path_factory.mktemp("data"), online=False)
+    with TestClient(create_app(engine), base_url="http://127.0.0.1:8750") as c:
+        c.engine = engine
+        yield c
+
+
+def send(client, name, n, /, **payload):
+    return client.post("/api/commands", json={"id": f"api-test-{n}", "type": name, "payload": payload}, headers=HEADERS)
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["overview", "chart/DEMO-GOLD/15m", "chart/XAUUSD/1d", "flow/DEMO-GOLD/5m", "heat/DEMO-GOLD", "live/XAUUSD",
+     "evidence/DEMO-GOLD/1h", "evidence/XAUUSD/1d", "setups", "paper/PRACTICE", "paper/PAPER", "records", "research",
+     "large-traders", "diagnostics", "claude", "history-check/XAU-PERP"],
+)  # fmt: skip
+def test_every_page_answers_with_strict_json(client, path):
+    r = client.get(f"/api/{path}")
+    assert r.status_code == 200, r.text
+    json.loads(r.text, parse_constant=lambda x: pytest.fail(f"{x} in the output"))
+
+
+@pytest.mark.parametrize("path", ["chart/NOPE/15m", "chart/DEMO-GOLD/2m", "nothing", "export/settings.csv"])
+def test_unknown_things_are_refused(client, path):
+    assert client.get(f"/api/{path}").status_code in (404, 422)
+
+
+def test_other_websites_are_refused(client):
+    assert client.get("/api/overview", headers={"Host": "evil.example"}).status_code == 403
+    assert client.get("/api/overview", headers={"Origin": "http://evil.example"}).status_code == 403
+    assert client.post("/api/commands", json={}).status_code == 403
+    assert client.get("/api/overview").headers["content-security-policy"].startswith("default-src 'self'")
+    with pytest.raises(Exception), client.websocket_connect("/ws/DEMO-GOLD", headers={"Origin": "http://evil.example"}):
+        pass
+
+
+def test_live_socket(client):
+    with client.websocket_connect("/ws/DEMO-GOLD", headers={"Host": "127.0.0.1:8750"}) as ws:
+        a, b = ws.receive_json(), ws.receive_json()
+    assert a["book"]["status"] == "VERIFIED" and len(a["book"]["bids"]) == 25
+    seen = {t[0] for t in a["trades"]}
+    assert not seen & {t[0] for t in b["trades"]}
+
+
+def test_money_travels_as_text(client):
+    assert send(client, "ADD_ENTRY", 1, ledger="REAL_RECORD", kind="DEPOSIT", amount="0.1").json()["ok"]
+    assert send(client, "ADD_ENTRY", 2, ledger="REAL_RECORD", kind="DEPOSIT", amount="0.2").json()["ok"]
+    assert client.get("/api/records").json()["ledgers"]["REAL_RECORD"]["balance"] == "0.3"
+
+
+def test_calculator(client):
+    q = "symbol=XAUUSD&equity=10000&risk_pct=1&entry=3000&stop=2990"
+    r = client.get(f"/api/calculator?{q}").json()
+    assert (r["volume"], r["loss_at_stop"], r["side"]) == ("0.09", "90.4500", "long")
+    assert client.get("/api/calculator?" + q.replace("risk_pct=1", "risk_pct=50")).status_code == 422
+
+
+def test_export_is_safe_to_open_in_a_spreadsheet(client):
+    send(client, "ADD_ENTRY", 3, ledger="REAL_RECORD", kind="DEPOSIT", amount="5", note="=HYPERLINK(1)")
+    text = client.get("/api/export/records.csv").text
+    assert "'=HYPERLINK(1)" in text
+    send(client, "ADD_ENTRY", 4, ledger="REAL_RECORD", kind="FEE", amount="1")
+    assert ",-1," in client.get("/api/export/records.csv").text
+
+
+def test_help_file_has_no_account_details(client):
+    r = send(client, "UPDATE_SETTINGS", 5, changes={"mt5_login": 12345678, "mt5_server": "SecretBroker"})
+    assert r.json()["ok"]
+    z = zipfile.ZipFile(io.BytesIO(client.get("/api/debug-bundle").content))
+    everything = b"".join(z.read(n) for n in z.namelist())
+    assert b"SecretBroker" not in everything and b"12345678" not in everything
+
+
+def test_password_is_never_stored_by_the_app(client, monkeypatch):
+    saved = {}
+    monkeypatch.setattr("keyring.set_password", lambda s, u, p: saved.update({u: p}))
+    r = client.post("/api/mt5-password", json={"login": 5, "password": "hunter2-xyz"}, headers=HEADERS)
+    assert r.json() == {"ok": True} and saved == {"5": "hunter2-xyz"}
+    dump = "\n".join(client.engine.db.iterdump())
+    logs = "".join(p.read_text() for p in client.engine.folder.rglob("*.log"))
+    assert "hunter2" not in dump + logs
+
+
+async def test_claude_can_only_read(client, monkeypatch):
+    monkeypatch.setattr(mcp_server, "_get", lambda path: client.get(path).json())
+    server = mcp_server.build()
+    tools = await server.list_tools()
+    assert len(tools) == 8
+    for t in tools:
+        assert t.annotations.read_only_hint and not t.annotations.destructive_hint
+        needs = {"symbol": "DEMO-GOLD"} if "symbol" in t.input_schema.get("properties", {}) else {}
+        if t.name == "get_candles":
+            needs["timeframe"] = "15m"
+        result = await server.call_tool(t.name, needs)
+        text = str(result)
+        assert "mt5_login" not in text and '"error": "MarketMind is not' not in text, t.name
+    assert "post" not in (SRC / "api/mcp_server.py").read_text().lower()
+
+
+def test_claude_settings_file_is_kept_safe(tmp_path, monkeypatch):
+    f = tmp_path / "claude_desktop_config.json"
+    monkeypatch.setattr(claude_setup, "config_files", lambda: [f])
+    f.write_text('{"theme": "dark", "mcpServers": {"other": {"command": "x"}}}')
+    assert claude_setup.connect() == {"ok": True}
+    data = json.loads(f.read_text())
+    assert data["theme"] == "dark" and set(data["mcpServers"]) == {"other", "marketmind"}
+    assert len(list(tmp_path.glob("*.backup-*"))) == 1 and claude_setup.status()["connected"]
+    f.write_text("{broken")
+    assert not claude_setup.connect()["ok"] and f.read_text() == "{broken"
+
+
+FORBIDDEN = re.compile(r"order_send|order_check|positions_get|orders_get|/trade/|private|OK-ACCESS|api_key|apikey", re.I)
+
+
+def test_no_order_code_exists():
+    """Real orders must be impossible, not just switched off."""
+    for path in SRC.rglob("*.py"):
+        text = path.read_text()
+        found = [m.group() for m in FORBIDDEN.finditer(text)]
+        assert not found, f"{path}: {found}"
+        for node in ast.walk(ast.parse(text)):
+            names = [a.name for a in node.names] if isinstance(node, ast.Import) else []
+            names += [node.module or ""] if isinstance(node, ast.ImportFrom) else []
+            assert not any(n.startswith("MetaTrader5") for n in names), path
+        if path.name != "mt5_readonly.py":
+            assert '"MetaTrader5"' not in text, path
