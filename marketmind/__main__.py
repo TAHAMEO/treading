@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 import shutil
+import socket
 import subprocess  # nosec B404
 import sys
 import threading
@@ -75,6 +76,10 @@ def main() -> None:
         if not args.no_window:
             open_window(url)
         return
+    with socket.socket() as probe:
+        if probe.connect_ex(("127.0.0.1", args.port)) == 0:
+            print(f"Another program is already using port {args.port}. Close it, or start with: --port {args.port + 1}")
+            raise SystemExit(1)
     folder = args.data or data_folder()
     setup_logging(folder / "logs")
     app = create_app(Engine(folder, online=not args.offline))

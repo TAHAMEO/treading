@@ -251,9 +251,11 @@ class Commands:
             raise Refused("There is no live price for this instrument yet.")
         setup = Setup(
             f"own-{now}", p.symbol, "15m", "own_idea", p.side, now, now + 60_000, float(quote.mid), float(p.stop),
-            float(p.target), p.note.strip() or "Your own idea.",
+            float(p.target), "Your own idea.",
         )  # fmt: skip
-        return self._open(setup, now)
+        opened = self._open(setup, now)
+        self.e.db.execute("UPDATE trades SET note = ? WHERE id = ?", (p.note.strip(), opened["trade_id"]))
+        return opened
 
     def _close_trade(self, p: TradeId, now: int) -> dict[str, Any]:
         trade = next((t for t in self.e.broker.open_trades() if t.id == p.trade_id), None)

@@ -9,7 +9,7 @@ node_modules/
 .coverage
 htmlcov/
 mutants/
-data/
+/data/
 ui/web/dist/
 ui/web/test-results/
 ui/web/playwright-report/

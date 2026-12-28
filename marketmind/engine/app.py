@@ -22,7 +22,7 @@ from marketmind.core.logs import write_crash_report
 from marketmind.core.types import TIMEFRAMES, Availability, Reading, Setup, Side, to_decimal
 from marketmind.data import cftc, history, mt5_readonly
 from marketmind.data.demo import DemoFeed
-from marketmind.data.okx import OkxFeed, OkxRest
+from marketmind.data.okx import OkxError, OkxFeed, OkxRest
 from marketmind.data.recorder import FLUSH_MS, Recorder
 from marketmind.engine import store
 from marketmind.engine.analysis import HIGHER, Analysis, analyse
@@ -85,6 +85,7 @@ class Engine:
                 if state.inst.source == "okx":
                     self._spawn(state.inst.symbol, OkxFeed(state, rest).run)
             self._spawn("cftc", self._cot_loop)
+            self._spawn("forecast", self._forecast_loop)
         self.restart_mt5()
         self._spawn("engine", self._loop)
 
@@ -394,6 +395,21 @@ class Engine:
         result = await asyncio.to_thread(forecast.forecast, [rows[t] for t in sorted(rows)])
         if result:
             self.forecasts[symbol] = result
+
+    async def _forecast_loop(self) -> None:
+        """Once a day, tops up any history the owner has downloaded and works out the new day's range."""
+        while True:
+            for symbol in (s for s, state in self.states.items() if state.inst.source == "okx"):
+                now = now_ms()
+                due = self.current_forecast(symbol, now) is None and not self.job["running"]
+                if due and history.load(self.market_db, symbol):
+                    try:
+                        venue = INSTRUMENTS[symbol].venue_symbol
+                        await history.download(OkxRest(self._http()), self.market_db, symbol, venue, now, lambda _: None)
+                        await self.refresh_forecast(symbol)
+                    except (httpx.HTTPError, OkxError, ValueError, KeyError) as error:
+                        log.warning("daily history %s: %s: %s", symbol, type(error).__name__, error)
+            await asyncio.sleep(120)
 
     def current_forecast(self, symbol: str, now: int) -> dict[str, Any] | None:
         f = self.forecasts.get(symbol)

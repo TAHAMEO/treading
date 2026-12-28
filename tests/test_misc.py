@@ -38,7 +38,7 @@ def test_logs_hide_secrets_and_crash_reports_are_written(tmp_path):
     log = logging.getLogger("marketmind.test")
     log.info("password=hunter2 token: abc", extra={"cid": "c1"})
     try:
-        raise ValueError("secret='zzz'")
+        raise ValueError("secret='zzz'")  # pragma: allowlist secret
     except ValueError as error:
         log.exception("bad")
         path = logs.write_crash_report(tmp_path / "crashes", "here", error)

@@ -146,3 +146,17 @@ def test_no_order_code_exists():
             assert not any(n.startswith("MetaTrader5") for n in names), path
         if path.name != "mt5_readonly.py":
             assert '"MetaTrader5"' not in text, path
+
+
+def test_a_fresh_copy_has_every_file():
+    """Bug 12: an ignore rule once hid a code folder, so only this computer had it."""
+    import subprocess
+
+    root = SRC.parent
+    known = subprocess.run(
+        ["git", "ls-files", "-co", "--exclude-standard", "marketmind"], cwd=root, capture_output=True, text=True
+    )
+    if known.returncode:
+        pytest.skip("not a git copy")
+    here = {p.relative_to(root).as_posix() for p in SRC.rglob("*") if p.is_file() and "__pycache__" not in p.parts}
+    assert here == set(known.stdout.split())

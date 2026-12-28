@@ -146,7 +146,7 @@ class FakeTerminal:
         return [{**ROW, "time": last - i * step} for i in reversed(range(count))]
 
 
-def mt5(monkeypatch, terminal, password="secret"):
+def mt5(monkeypatch, terminal, password="secret"):  # pragma: allowlist secret
     monkeypatch.setattr(mt5_readonly.keyring, "get_password", lambda *_: password)
     state = MarketState(INSTRUMENTS["XAUUSD"])
     return mt5_readonly.Mt5Feed(state, 1, "Broker", "XAUUSD", terminal), state

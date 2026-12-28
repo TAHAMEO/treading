@@ -1,0 +1,34 @@
+import * as fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { ago, amount, DASH, money, percent, price, quantity, r, share, signed } from "./format";
+
+describe("numbers", () => {
+  it("shows unknown as a dash, never as zero", () => {
+    for (const x of [null, undefined, "", Number.NaN, Infinity]) {
+      for (const f of [money, signed, percent, share, amount, r]) expect(f(x)).toBe(DASH);
+      expect(price(x, 2)).toBe(DASH);
+    }
+    expect(money(0)).toBe("0.00");
+  });
+  it("keeps every digit of a long amount", () => {
+    expect(money("12345678901234567.89")).toBe("12,345,678,901,234,567.89");
+  });
+  it("always shows direction with a sign", () => {
+    expect([signed(1.5), signed(-1.5), signed(0), signed(0.001), signed(-0.001)]).toEqual(["+1.50", "\u22121.50", "0.00", "0.00", "0.00"]);
+  });
+  it("never shows a sign on a value that rounds to zero", () => {
+    void fc.assert(fc.property(fc.double({ min: -1e6, max: 1e6, noNaN: true }), (x) => {
+      const t = signed(x);
+      expect(/^[+\u2212]/.test(t)).toBe(/[1-9]/.test(t));
+      if (t.startsWith("+")) expect(x).toBeGreaterThan(0);
+      if (t.startsWith("\u2212")) expect(x).toBeLessThan(0);
+    }));
+  });
+  it("shortens sizes and trims quantities without changing them", () => {
+    expect([amount(1234567), amount(12345), amount(250), amount(2.5), amount(0.0125), amount(0)]).toEqual(["1.23M", "12.3K", "250", "2.50", "0.013", "0"]);
+    expect([quantity("0.0500"), quantity("100"), quantity("1.000"), quantity(null)]).toEqual(["0.05", "100", "1", DASH]);
+  });
+  it("describes time passed", () => {
+    expect([ago(-5), ago(5000), ago(120_000), ago(3_720_000), ago(2 * 86_400_000)]).toEqual(["0s", "5s", "2m", "1h 2m", "2d"]);
+  });
+});

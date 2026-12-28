@@ -1,0 +1,79 @@
+import { type SubmitEvent, useState } from "react";
+import { CheckRow, Chip, Empty, Field, Note, Panel, Skeleton, Stat } from "../design/components";
+import { useCommand, useSetups } from "../lib/api";
+import { ago, money, price, r } from "../lib/format";
+import type { Overview, ResearchVerdict, Setup } from "../lib/types";
+import { EvidenceList, GroupSummary, useInstrument } from "./shared";
+
+const RESEARCH: Record<ResearchVerdict, [string, "ok" | "warn" | "lab" | ""]> = { PASSED: ["Passed research", "ok"], NOT_PROVEN: ["Not proven", "lab"], TOO_FEW_TRADES: ["Too few trades to know", "lab"], NOT_TESTED: ["Not tested yet", "lab"] };
+export function ResearchChip({ verdict }: { verdict: ResearchVerdict }) { const [w, t] = RESEARCH[verdict]; return <Chip tone={t}>{w}</Chip>; }
+export const SideWord = ({ side }: { side: "long" | "short" }) => <span className={side === "long" ? "up" : "down"}>{side === "long" ? "Buy" : "Sell"}</span>;
+
+function Detail({ s, now }: { s: Setup; now: number }) {
+  const { send, busy } = useCommand();
+  const ok = s.verdict === "ELIGIBLE";
+  const from = Number(s.live_entry ?? s.entry);
+  const reward = (s.target - from) / (from - s.stop);
+  const failed = s.checks.filter((c) => !c.passed);
+  return (
+    <div className="stack">
+      <Panel title={<><SideWord side={s.side} /> {s.instrument}, {s.timeframe}</>} label="Setup" actions={<>{s.simulated && <Chip tone="lab">Practice data</Chip>}<ResearchChip verdict={s.research} /></>}>
+        <div className="stack">
+          <div><p className={`verdict ${ok ? "ok" : "bad"}`}>{ok ? "ELIGIBLE for paper trading" : "BLOCKED"}</p><p className="muted">{ok ? "It passed every safety check. That is not a sign that it will win." : s.primary?.message}</p></div>
+          <p>{s.strategy_name}. {s.reason}</p>
+          <dl className="stats">
+            <Stat label="Entry, about"><span className="num">{price(s.live_entry ?? s.entry, s.decimals)}</span></Stat><Stat label="Stop"><span className="num">{price(s.stop, s.decimals)}</span></Stat><Stat label="Target"><span className="num">{price(s.target, s.decimals)}</span></Stat>
+            <Stat label="Target against stop"><span className="num">{r(reward)}</span></Stat>
+          </dl>
+          {s.size && <p className="small muted">Size <span className="num">{s.size.volume}</span> {s.volume_name}. If the stop is hit you lose about <span className="num">{money(s.size.loss_at_stop)}</span> USD, of which <span className="num">{money(s.size.cost_at_stop)}</span> is costs.</p>}
+          <div className="row"><button className="btn solid" disabled={!ok || busy} onClick={() => void send("TAKE_SETUP", { setup_id: s.id }, "Paper trade opened.")}>Open paper trade</button><span className="small faint">Expires in {ago(s.expires_ts - now)}</span></div>
+          {!ok && failed.length > 1 && <p className="small muted">{failed.length} checks did not pass. The first one is the main reason.</p>}
+        </div>
+      </Panel>
+      <Panel title={`Safety checks, ${s.checks.length - failed.length} of ${s.checks.length} passed`}><div className="checks">{[...failed, ...s.checks.filter((c) => c.passed)].map((c) => <CheckRow key={c.code} ok={c.passed}><span>{c.name}</span><div className="muted">{c.message}</div></CheckRow>)}</div></Panel>
+      <Panel title="Evidence when it appeared" help="evidence"><div className="stack"><GroupSummary groups={s.groups} /><details><summary>All readings</summary><EvidenceList readings={s.readings} /></details></div></Panel>
+    </div>
+  );
+}
+
+const NUMBER = "[0-9]+(\\.[0-9]+)?";
+function OwnTrade({ o }: { o: Overview }) {
+  const inst = useInstrument(o);
+  const { send, busy } = useCommand();
+  const [f, setF] = useState({ side: "long", stop: "", target: "", note: "" });
+  const change = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  const submit = async (e: SubmitEvent) => { e.preventDefault(); if ((await send("OPEN_OWN_TRADE", { symbol: inst.symbol, ...f }, "Paper trade opened.")).ok) setF({ ...f, stop: "", target: "", note: "" }); };
+  return (
+    <Panel title="Try your own idea" help="own">
+      <form className="stack-2" onSubmit={(e) => void submit(e)}>
+        <p className="small muted">{inst.name}, now <span className="num">{price(inst.bid, inst.decimals)}</span></p>
+        <div className="fields">
+          <Field label="Direction"><select value={f.side} onChange={change("side")}><option value="long">Buy</option><option value="short">Sell</option></select></Field>
+          <Field label="Stop"><input required pattern={NUMBER} inputMode="decimal" value={f.stop} onChange={change("stop")} /></Field>
+          <Field label="Target"><input required pattern={NUMBER} inputMode="decimal" value={f.target} onChange={change("target")} /></Field>
+        </div>
+        <Field label="Why? (for your journal)"><input maxLength={500} value={f.note} onChange={change("note")} /></Field>
+        <button className="btn" disabled={busy}>Open paper trade</button>
+      </form>
+    </Panel>
+  );
+}
+
+export function SetupsScreen({ o }: { o: Overview }) {
+  const { data } = useSetups();
+  const [picked, pick] = useState<string | null>(null);
+  const s = data?.setups.find((x) => x.id === picked) ?? data?.setups[0];
+  return (
+    <div className="page">
+      <header><h1>Setups</h1></header>
+      <div className="cols main-side">
+        <div>{!data ? <Skeleton height={320} /> : s ? <Detail key={s.id} s={s} now={o.now} /> : <Panel title="No setups right now"><Empty>The app checks both ideas each time a candle closes. Most candles have no setup, and that is normal.</Empty></Panel>}</div>
+        <div className="stack">
+          {data && data.setups.length > 1 && <Panel title="Waiting" flush>{data.setups.map((x) => <button key={x.id} className="setup-row" aria-pressed={x.id === s?.id} onClick={() => pick(x.id)}><span><SideWord side={x.side} /> {x.instrument}, {x.timeframe}</span><Chip tone={x.verdict === "ELIGIBLE" ? "ok" : "bad"}>{x.verdict}</Chip><span className="small faint">{x.strategy_name}</span></button>)}</Panel>}
+          <OwnTrade o={o} />
+          <Panel title="The two ideas" help="setups"><div className="stack">{data?.strategies.map((i) => <div key={i.id}><h3>{i.name}</h3><p className="small muted">{i.idea}</p></div>)}<Note>Neither idea has been proven to make money. That is why they are for practice.</Note></div></Panel>
+        </div>
+      </div>
+    </div>
+  );
+}

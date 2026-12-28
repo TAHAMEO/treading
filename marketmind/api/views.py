@@ -50,6 +50,9 @@ def clean(x: Any) -> Any:
     return x
 
 
+SOURCES = {"okx": "OKX", "demo": "Made up by the app", "mt5": "MetaTrader 5"}
+
+
 def page(x: dict[str, Any]) -> dict[str, Any]:
     result: dict[str, Any] = clean(x)
     return result
@@ -67,7 +70,7 @@ def instrument(e: Engine, symbol: str, now: int) -> dict[str, Any]:
         status, text = state.status(name, now)
         channels.append({"id": name, "name": CHANNEL_NAMES[name], "status": status, "text": text})
     return {
-        "symbol": symbol, "name": i.name, "note": i.note, "source": i.source, "kind": i.kind, "unit": i.unit,
+        "symbol": symbol, "name": i.name, "note": i.note, "source": SOURCES[i.source], "kind": i.kind, "unit": i.unit,
         "decimals": i.decimals, "simulated": i.simulated, "is_gold": i.is_gold, "is_crypto": i.is_crypto,
         "volume_name": i.volume_name, "contract_size": i.contract_size, "message": state.message,
         "bid": quote.bid if quote else None, "ask": quote.ask if quote else None,
@@ -263,6 +266,7 @@ def paper(e: Engine, ledger: LedgerName) -> dict[str, Any]:
     }  # fmt: skip
     return page(
         {
+            "ledger": ledger,
             "account": e.account(ledger, now),
             "open": open_rows,
             "closed": closed[:300],
