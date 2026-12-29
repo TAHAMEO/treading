@@ -2,6 +2,8 @@
 
 29 दिसंबर 2026, version 1.0.0
 
+> **नया:** यह report version 1.0.0 की है। Version 1.1 की पूरी जाँच अंग्रेज़ी में [REPORT_EN.md](REPORT_EN.md) में है। सबसे ज़रूरी बात: 1 घंटे वाला gold का Squeeze breakout, जो यहाँ अच्छा दिख रहा था, पुराने gold data पर दोबारा जाँचने पर **नहीं टिका** (309 trades, औसत −0.11 R)।
+
 ## 1. सीधी बात
 
 - App बन गई है और चलती है। `MarketMind.bat` एक ही file है। उसे double-click करो, वह सब install करके app खोल देती है।

@@ -15,7 +15,7 @@
 | Part | Result | Rating |
 |---|---|---|
 | Prices and candles | 5,382 candles compared with the exchange: 0 different, 0 missing | Very good |
-| Speed of prices | Usually 0.11 to 0.14 seconds old | Very good |
+| Speed of prices | Usually 0.11 to 0.17 seconds old | Very good |
 | Order book | Best price and all top 10 levels match, apart from split-second timing | Very good |
 | Order-flow volumes | Identical to the exchange, after a fix | Very good |
 | Indicators | 165,000 candles compared with TA-Lib, a widely used library: no meaningful difference | Very good |
@@ -95,13 +95,33 @@ That makes 20 faults since the start, all fixed. The full list is in [bug_ledger
 
 One command runs 18 checks: code tests, types, security, leaked passwords, and every screen in a real browser in dark and light at three widths. The tests run in a different order each time.
 
-@@RUNS@@
+| Time (UTC) | Order seed | Checks passed | Code tests | Browser tests |
+|---|---|---|---|---|
+| 18:09 | 611 | 18 of 18 | 380 | 26 |
+| 18:10 | 622 | 18 of 18 | 380 | 26 |
+| 18:11 | 633 | 18 of 18 | 380 | 26 |
+| 18:12 | 644 | 18 of 18 | 380 | 26 |
+| 18:13 | 655 | 18 of 18 | 380 | 26 |
+
+A run just before these failed one browser test. The new test measured colours while the screen was still fading in, so the test was wrong, not the app. After the correction it passed 30 times out of 30, and the count above was started again from zero.
+
+There are also 24 screen unit tests. The tests run through 94% of the Python code. Version 1.0 had 319 code tests.
 
 ### Do the tests really catch mistakes?
 
 A program made small deliberate mistakes in the code, one at a time, to see whether the tests notice.
 
-@@MUT@@
+| Part | Mistakes made | Noticed |
+|---|---|---|
+| Position size and safety checks | 498 | 98% |
+| Records | 467 | 94% |
+| Order book | 142 | 93% |
+| Paper trades | 376 | 93% |
+| Research and range estimate | 1,017 | 92% |
+| Indicators, chart marks and volumes | 1,010 | 93% |
+| Trading ideas | 277 | 86% |
+
+The first four rows are from version 1.0; that code has not changed since. The last three are new. When I first measured them, only about two thirds were noticed, so I added 47 tests with answers worked out by hand or in a second way. Those new tests found no wrong numbers in the app.
 
 ### Other measurements
 
@@ -112,8 +132,8 @@ A program made small deliberate mistakes in the code, one at a time, to see whet
 | Large-trader report | Latest week identical to the US regulator's own figures |
 | Funding rate and next funding time | Identical to the exchange |
 | Cost of opening and closing at once | 11.43 USD in fees, spread and slippage on the test trade, so paper trading is not flattering |
-| Running without a stop | @@SOAK@@ |
-| Clean Windows computer (GitHub) | @@WIN@@ |
+| Running without a stop | 48 minutes on live data: no crash, memory steady at about 205 MB. The exchange dropped the connection three times by itself; the app rejoined each time and no volume was lost |
+| Clean Windows computer (GitHub) | First start 34 seconds, second start 5 seconds. Shortcut and Claude connection work |
 
 ## 6. What could still be wrong, and how likely
 
@@ -125,7 +145,7 @@ A program made small deliberate mistakes in the code, one at a time, to see whet
 | Real trading does worse than paper trading | High | Large orders and fast news get worse prices than the app assumes |
 | Your broker's spread differs from the 0.35 USD assumed | Medium | Gold results with broker costs would shift |
 | A stop hit in the same minute the trade was opened, just before you close the app, is missed | Low | Check open trades when you start the app again |
-| Trouble after several days without a restart | Low | Tested in hours, not weeks |
+| Trouble after several days without a restart | Low | Longest single run so far is hours, not weeks |
 | OKX changes its data format | Low, but one day | The app stops showing data rather than showing wrong data |
 | A fault nobody has seen | There is always some chance | Settings, Health, Help file collects what is needed to find it |
 

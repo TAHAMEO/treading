@@ -144,7 +144,9 @@ for (const theme of ["dark", "light"]) {
     await expect(page.getByText("Test number 4")).toBeVisible();
     await board.getByRole("button", { name: /1h, Bitcoin/ }).click();
     await expect(page.getByText("Test number 2")).toBeVisible();
-    const check = async () => (await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(" | ")}`);
+    // A new screen fades in for 0.18 seconds. Colours are judged once it is fully there.
+    const settled = () => page.waitForFunction(() => { for (let e = document.querySelector("main .panel"); e; e = e.parentElement) if (window.getComputedStyle(e).opacity !== "1") return false; return document.querySelector("main .panel") !== null; });
+    const check = async () => (await settled(), await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(" | ")}`);
     const fits = async () => { for (const width of [700, 1024, 1440]) { await page.setViewportSize({ width, height: 900 }); expect(await page.evaluate(() => { const m = document.querySelector("main")!; return m.scrollWidth - m.clientWidth; }), `sideways scroll at ${width}`).toBeLessThanOrEqual(0); } };
     expect(await check()).toEqual([]);
     await fits();
