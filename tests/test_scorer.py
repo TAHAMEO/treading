@@ -567,6 +567,31 @@ def test_one_line_of_the_timeframe_table_is_worked_out_by_hand():
     assert f["closed_ts"] == 305 * H4 and f["restless"] == score.calm_rank(a.context.v.atr, a.context.s.close)[-1]
 
 
+def test_a_falling_market_and_one_with_few_candles_in_the_timeframe_table():
+    closes = (99.0, 98.0, 97.0, 96.0, 95.0)
+    down = insight._frame(analyse(flat_then(*closes, calm=300), "4h", {}, GOLD.costs), GOLD, [])
+    assert (down["trend"], down["high"], down["low"]) == (-1, 101.0, 94.5) and down["move"] < 0
+    assert down["place"] == pytest.approx(0.5 / 6.5)
+    assert analyse(flat_then(calm=59), "4h", {}, GOLD.costs) is None
+    young = analyse(flat_then(99.0, calm=59), "4h", {}, GOLD.costs)
+    f = insight._frame(young, GOLD, [])
+    assert (f["trend"], f["restless"]) == (-1, None), "how restless it is needs 250 candles"
+    assert f["cost"] > 0 and f["place"] == pytest.approx(0.5 / 2.5)
+    asleep = analyse([Bar(i * H4, 100.0, 100.0, 100.0, 100.0, 0.0) for i in range(300)], "4h", {}, GOLD.costs)
+    f = insight._frame(asleep, GOLD, [])
+    assert (f["trend"], f["move"], f["place"], f["cost"], f["high"], f["low"]) == (0, None, None, None, 100.0, 100.0)
+    rows = {r["id"]: r for r in insight.look(young, GOLD).rows}
+    assert rows["golden_cross"]["now"] is None and rows["golden_cross"]["score"]["trades"] == 0
+
+
+def test_a_reason_never_rests_on_a_missing_number():
+    whole = [0.1, 0.5, 5.0, 1.5, 0.9, 0.03, 3.0, 55, 240, 5]
+    missing = [np.nan, *whole[1:]]
+    calm = [score.model()["median"][0], *whole[1:]]
+    assert score.reasons(missing, 10) == score.reasons(calm, 10)
+    assert "The market was calm before it" not in [r["text"] for r in score.reasons(missing)]
+
+
 # --- what a year could look like ----------------------------------------------------------------------------
 def test_a_year_drawn_from_equal_results_is_worked_out_by_hand(monkeypatch):
     fake = {

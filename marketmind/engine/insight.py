@@ -72,7 +72,7 @@ def _frame(a: Analysis, inst: Instrument, rows: list[dict[str, Any]]) -> dict[st
         "trend": int(np.sign(price - average)) if known else 0, "buys": sides.count("long"), "sells": sides.count("short"),
         "move": (price - float(s.close[-1 - score.RUN_BARS])) / size if known and len(s) > score.RUN_BARS else None,
         "place": (price - low) / (high - low) if high > low else None, "high": high, "low": low,
-        "restless": float(calm[-1]) if len(calm) else None,
+        "restless": float(calm[-1]) if len(s) >= score.CALM_BARS else None,
         "cost": float(score.cost_share(inst.costs, s.close[-1:], STOP_ATR * atr[-1:])[0]) if size > 0 else None,
         "closed_ts": int(s.ts[-1]) + ctx.timeframe_ms,
     }  # fmt: skip
