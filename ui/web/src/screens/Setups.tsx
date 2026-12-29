@@ -34,6 +34,7 @@ function Detail({ s, now }: { s: Setup; now: number }) {
           {s.half_price !== null ? <p className="small muted">Half is closed at about <span className="num">{price(s.half_price, s.decimals)}</span>. Then the stop moves to the entry, and the rest follows price.</p> : s.target === null && <p className="small muted">There is no target. The stop follows price and closes the trade when the move turns.</p>}
           {s.size && <p className="small muted">Size <span className="num">{s.size.volume}</span> {s.volume_name}. If the stop is hit you lose about <span className="num">{money(s.size.loss_at_stop)}</span> USD, of which <span className="num">{money(s.size.cost_at_stop)}</span> is costs.</p>}
           <div className="row"><button className="btn solid" disabled={!ok || busy || s.taken} onClick={() => void send("TAKE_SETUP", { setup_id: s.id }, "Paper trade opened.")}>{s.taken ? "Paper trade taken" : "Open paper trade"}</button><button className="btn" onClick={show}><CandlestickChart size={16} />Show on the chart</button><span className="small faint">Expires in {ago(s.expires_ts - now)}</span></div>
+          {s.late && !s.taken && <p className="small muted">This signal is no longer fresh. The app takes trades by itself only in the first quarter of a candle, as in the long check. You can still take it by hand, but price may have moved.</p>}
           {!ok && failed.length > 1 && <p className="small muted">{failed.length} checks did not pass. The first one is the main reason.</p>}
         </div>
       </Panel>

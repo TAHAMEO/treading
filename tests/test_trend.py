@@ -340,6 +340,15 @@ def test_an_allowed_signal_is_taken_once_and_only_when_switched_on(w):  # noqa: 
     assert next(s for s in views.setups(w.e)["setups"] if s["id"] == "b")["taken"] is True
 
 
+def test_the_screen_says_when_a_signal_is_too_old_for_an_automatic_trade(w):  # noqa: F811
+    ready(w)
+    made = w.e.setups["a"].created_ts
+    assert not w.e.late(w.e.setups["a"], made + H4 // 4) and w.e.late(w.e.setups["a"], made + H4 // 4 + 1)
+    for age, late in ((MINUTE, False), (2 * H4 // 3, True)):
+        w.e.setups["a"] = replace(w.e.setups["a"], created_ts=views.now_ms() - age)
+        assert next(x for x in views.setups(w.e)["setups"] if x["id"] == "a")["late"] is late
+
+
 @pytest.mark.parametrize("why", ["late", "idea that did not pass", "stop switch", "no money"])
 def test_a_signal_is_not_taken_by_itself(w, why):  # noqa: F811
     idea = ("squeeze_breakout", "1h") if why.startswith("idea") else ("smart_breakout", "4h")

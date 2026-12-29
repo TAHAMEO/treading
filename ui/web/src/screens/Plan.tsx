@@ -114,7 +114,7 @@ function Auto({ idea, o, inst }: { idea: PlanFit; o: Overview; inst: Instrument 
   if (inst.simulated) return null;
   if (!idea.auto) return <p className="small muted">{all.low <= 0 ? `This idea ${all.high < 0 ? "lost money" : "was not proven"} over many years, so the app never trades it by itself. It is here to learn from.` : group ? `The app does not trade this idea by itself here: on "${GROUPS[group]}" it averaged ${r(groups[group].mean_r)} per trade.${group === "gold_okx" ? " A gold broker is cheaper. You can choose its costs in Settings." : ""}` : null}</p>;
   if (o.settings.auto_idea !== idea.id) return <div className="stack-2"><p className="small muted">The app trades one idea by itself. Now that is {o.settings.auto_idea === "smart_breakout" ? "Smart breakout" : "Trend follow"}.</p><button className="btn sm" style={{ justifySelf: "start" }} disabled={busy} onClick={() => change({ auto_idea: idea.id })}>Use {idea.name} instead</button></div>;
-  return <Setting title="Trade it on paper by itself" control={<Switch on={o.settings.auto_paper} disabled={busy} label="Trade it on paper by itself" onChange={(v) => change({ auto_paper: v })} />}>On every market where it came out ahead, through the same safety checks. Never with real money.</Setting>;
+  return <Setting title="Trade it on paper by itself" control={<Switch on={o.settings.auto_paper} disabled={busy} label="Trade it on paper by itself" onChange={(v) => change({ auto_paper: v })} />}>On every market where it came out ahead, through the same safety checks, and only in the first quarter of a new candle. Never with real money.</Setting>;
 }
 
 export function TradePlan({ o, inst, plan, open }: { o: Overview; inst: Instrument; plan: Plan | undefined; open: OpenTrade[] }) {

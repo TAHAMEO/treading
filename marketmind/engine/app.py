@@ -381,13 +381,16 @@ class Engine:
             ).fetchone()
         )
 
+    def late(self, setup: Setup, now: int) -> bool:
+        """The tests enter as soon as the candle closes. Much later it is a different trade, so the app no longer takes it."""
+        return now - setup.created_ts > TIMEFRAMES[setup.timeframe] // AUTO_WINDOW
+
     def _auto_trade(self, now: int) -> None:
         """Takes allowed setups of the chosen idea, where it passed the long check, one per market like in the tests."""
         for setup in sorted(self.setups.values(), key=lambda s: (s.created_ts, TIMEFRAMES[s.timeframe])):
             if setup.strategy != self.settings.auto_idea or not plan.earned(setup.strategy, self.states[setup.symbol].inst):
                 continue
-            late = now - setup.created_ts > TIMEFRAMES[setup.timeframe] // AUTO_WINDOW
-            if late or self.taken(setup) or self.judge(setup, now).primary is not None:
+            if self.late(setup, now) or self.taken(setup) or self.judge(setup, now).primary is not None:
                 continue
             self.db.execute("BEGIN IMMEDIATE")
             try:

@@ -289,7 +289,7 @@ def setups(e: Engine) -> dict[str, Any]:
                 "checks": [asdict(c) for c in g.checks], "live_entry": g.entry,
                 "size": asdict(g.size) if g.size and g.size.ok else None,
                 "research": verdicts.get(f"{s.symbol}|{s.strategy}|{s.timeframe}", "NOT_TESTED"),
-                "long_check": plans.checked(s.strategy, e.states[s.symbol].inst), "taken": e.taken(s),
+                "long_check": plans.checked(s.strategy, e.states[s.symbol].inst), "taken": e.taken(s), "late": e.late(s, now),
                 "half_price": start + s.half * (start - s.stop) if s.half else None,
                 "groups": combine(readings), "readings": [asdict(r) for r in readings],
             }
