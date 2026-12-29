@@ -125,6 +125,9 @@ Limits, which matter as much as the result:
 
 A high win rate is not the goal by itself: a pullback rule in the same search won 61% to 63% of its trades and still lost money.
 
+*Added in version 3: on real spot gold, which was not available when section 4c was written, this old rule made nothing: 190 trades, 37% won,
+-0.015 R. Section 6 replaces it.*
+
 ## 5. Sources for the data lessons
 
 [OKX checksum notice (mirror)](https://okx-api.aperture.finance/id/help/okx-order-book-channels-checksum-field-deprecation) ·
@@ -133,3 +136,63 @@ A high win rate is not the goal by itself: a pullback rule in the same search wo
 [MT5 zero volume](https://www.mql5.com/en/forum/482291) ·
 [CFTC reports](https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm) ·
 [Lightweight Charts](https://tradingview.github.io/lightweight-charts/docs)
+
+## 6. Version 3: a higher win rate, and what every indicator is worth (29 December 2026)
+
+The plan, the frozen rules and the log, written before each result was seen, are in [RESEARCH_3.md](RESEARCH_3.md).
+
+**Data.** Spot gold in 5-minute candles from March 2009 to 13 November 2026 (HistData), Bitcoin and Ether from 2018 (Binance), and eight other
+markets. None of the spot gold had been used in this project before. Prices up to 2018 (Bitcoin and Ether: up to 2021) were for searching.
+Everything later stayed closed until the rules were fixed, and was opened once.
+
+**Why trades lost.** Measured on the search part:
+
+- 45% of the losing trades of the old trend rule had first been ahead by half of the money at risk, and then gave it back.
+- A win rate alone means little. With the same entries, a near target (0.33 R) wins 75% and a far one (3 R) wins 27%, and both end up near zero.
+- Costs decide on short candles. As a share of a stop two usual candles away, gold costs 30% on 5 minutes, 16% on 15 minutes, 7% on 1 hour, 4% on 4 hours.
+- Buying dips in a trend won 57% to 65% in about 3,900 versions, and practically all of them lost money.
+
+**The scorer.** A small logistic model with ten inputs known when the breakout candle closes: how restless the market is, the size of the break,
+the width of the range, the candle, the costs, the last candles, the length of the range, the timeframe, and how many of five timeframes agree.
+It learned from 378,569 breakouts in nine markets. It is the "second opinion" that professionals call meta-labelling. The app holds only its numbers
+(`marketmind/strategy/scorer.json`), and its scores match the training program to eight decimals on 10,535 breakouts.
+
+**What was opened, in order.** About 5,800 versions were looked at in the search part. At most three finished rules were allowed on the closed part.
+
+| Rule | Trades | Won | Average | Likely range | Verdict |
+|---|---|---|---|---|---|
+| A: half closed at 0.5 R, the rest at 1 R | 1,503 | 70% | +0.021 R | -0.019 to +0.063 | Not proven |
+| B: only the moving stop (now Trend follow) | 1,095 | 35% | +0.113 R | +0.021 to +0.210 | Ahead, low win rate |
+| **C: half closed at 0.5 R, the rest follows (now Smart breakout)** | 1,143 | **65%** | **+0.064 R** | +0.015 to +0.119 | **Passed all three marks** |
+
+Rule C was added after A and B had been seen, as the third and last one allowed, so its result deserves a little less trust than a first try.
+The app's own code, trade by trade in one queue per market, gives 1,149 trades, 65% and +0.075 R (+0.026 to +0.127). That is the number the app shows.
+
+**What speaks against it.**
+
+- Gold alone at a broker's costs: 398 trades, 64%, +0.076 R, likely from 0.000 to +0.158. That is right on the edge, not proven.
+- Gold at OKX fees: 60% and -0.041 R. It loses, so the app does not trade it by itself there.
+- Seven other markets: 59% and -0.050 R. The rule is not a law of all markets. S&P 500 and DAX were ahead, but not clearly.
+- Selling earned much less (+0.02 R) than buying (+0.12 R). Gold and coins rose in these years.
+- 2021 lost, and 2026 was about even.
+
+**A last look at new prices.** After everything was finished, the app's code ran on prices nobody had looked at: gold from 14 November, Bitcoin and
+Ether from 1 December, to 28 December 2026. Smart breakout: 19 trades, 63% won, -0.34 R in total. Trend follow: 18 trades, 22%, -3.34 R. The win rate
+came out as expected and the money about even or worse. So few trades prove nothing either way, and nothing was changed afterwards.
+
+**Every indicator.** `python scripts/indicator_check.py <folder>` follows every signal of 20 well-known indicators on 9 candle lengths with one simple exit:
+stop two usual candles away, target at the same distance. That is 4.55 million trades. On gold none of 180 combinations came out clearly ahead and 124
+clearly lost. On Bitcoin and Ether two did (Keltner break on 3 and 4 hours), and 123 lost. With 180 tries, a few good-looking ones are expected by luck alone.
+The calculations were compared with the open-source package [ta](https://github.com/bukosabino/ta): the same signals on 99.97% to 100% of
+candles, except Parabolic SAR (98%, a different start).
+
+**Risk.** Replayed from 2022 with 0.5% at risk per trade, Smart breakout made about 7.6% a year with a worst fall of 7.6%. Holding only one of Bitcoin and Ether in
+the same direction cut the worst fall to 4.6% and the yearly gain to about 5.7%. At 2% per trade the worst fall was 28%. Halving the size after a
+fall changed little, so it was not built.
+
+**What others report** (read as search summaries, mostly blogs and tutorials, so weak evidence). No credible real-market study was found in which
+such a second opinion raises the win rate a lot. A [test on made-up data](https://open-quant.github.io/openquant/runbooks/meta-labeling-triple-barrier/)
+found that it recovers part of a real edge and invents none, and one [real example](https://www.mql5.com/en/articles/19253) gained little. That is why the
+scorer was judged on closed years here. A [CME and Campbell paper](https://www.cmegroup.com/education/files/quantifying-cta-risk-Management.pdf) treats
+correlation between markets as part of the risk; the "one trade per family" check follows that idea. A gold futures study reports far better results
+([Forecast-to-Fill](https://arxiv.org/abs/2511.08571)), but it assumes costs of 0.007% per round trip, and it was not repeated here.

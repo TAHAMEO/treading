@@ -1,4 +1,4 @@
-import sys; sys.path.insert(0,'/home/user/treading')
+import sys; sys.path.insert(0,'.')
 from wf import *
 from marketmind.research import backtest as BT; from marketmind.core.types import Bar; from marketmind.strategy.signals import squeeze_breakout,band_breakout,sweep_with_trend,sweep_any,Params
 KW=dict(part=.5,be=True,tgt=1)

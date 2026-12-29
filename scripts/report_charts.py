@@ -1,8 +1,14 @@
-"""Draws the graphs of docs/REPORT_EN.md as plain SVG files from docs/quality/measurements_2.0.json and the long check."""
+"""Draws the graphs of docs/REPORT_EN.md as plain SVG files.
+
+They come from the long check, the indicator table and docs/quality/measurements_3.0.json.
+"""
 
 import json
 from html import escape
 from pathlib import Path
+
+from marketmind.engine.insight import expect
+from marketmind.features.indicators import INDICATORS
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "images" / "report"
@@ -47,25 +53,6 @@ def signed(x: float, digits: int = 2) -> str:
     return f"{x:+.{digits}f}".replace("-", "−")
 
 
-def times(rows: list[dict]) -> None:
-    """Each wait as a share of what it was, so that seconds and milliseconds can stand side by side."""
-    s = Svg(40 + 44 * len(rows), "Waiting time in version 2.0 as a share of version 1.1")
-    x0, w = 270, 250
-    s.bar(x0, 10, 12, 10, TRACK)
-    s.text(x0 + 18, 19, "Version 1.1 = 100%", 12, SOFT)
-    s.bar(x0 + 150, 10, 12, 10, BLUE)
-    s.text(x0 + 168, 19, "Version 2.0", 12, SOFT)
-    for i, r in enumerate(rows):
-        y, share = 40 + i * 44, r["new"] / r["old"]
-        s.text(x0 - 14, y + 16, r["what"], 13, INK, "end")
-        s.bar(x0, y + 4, w, 16, TRACK)
-        s.bar(x0, y + 4, w * min(share, 1), 16, BLUE, f"{r['what']}: {r['old']} to {r['new']} {r['unit']}")
-        change = f"{abs(1 - share):.0%} {'less' if share < 1 else 'more'}"
-        s.text(x0 + w + 14, y + 16, change, 13, INK, bold=True)
-        s.text(x0 + w + 88, y + 16, f"{r['old']:g} → {r['new']:g} {r['unit']}", 12, SOFT)
-    s.save("times")
-
-
 def won_lost(rows: list[tuple[str, dict]]) -> None:
     s = Svg(36 + 42 * len(rows), "Share of trades won and lost by each idea in the long check")
     x0, w = 200, 420
@@ -75,7 +62,7 @@ def won_lost(rows: list[tuple[str, dict]]) -> None:
     s.text(x0 + 88, 19, "Lost", 12, SOFT)
     for i, (name, r) in enumerate(rows):
         y, won = 36 + i * 42, w * r["win_rate"]
-        s.text(x0 - 14, y + 17, name, 13, INK, "end", i == 0)
+        s.text(x0 - 14, y + 17, name, 13, INK, "end", not name.startswith(" "))
         s.bar(x0, y + 3, won - 1, 20, BLUE, f"{name}: won {r['win_rate']:.1%}")
         s.bar(x0 + won + 1, y + 3, w - won - 1, 20, ORANGE, f"{name}: lost {1 - r['win_rate']:.1%}")
         s.text(x0 + 8, y + 18, f"{r['win_rate']:.0%}", 13, "#ffffff", bold=True)
@@ -85,7 +72,7 @@ def won_lost(rows: list[tuple[str, dict]]) -> None:
 
 
 def averages(rows: list[tuple[str, dict]]) -> None:
-    low, high = -0.2, 0.8
+    low, high = -0.2, 0.3
     x0, w = 200, 420
     s = Svg(64 + 34 * len(rows), "Average result per trade with its likely range")
 
@@ -93,13 +80,13 @@ def averages(rows: list[tuple[str, dict]]) -> None:
         return x0 + w * (v - low) / (high - low)
 
     bottom = 20 + 34 * len(rows)
-    for v in (-0.2, 0.0, 0.2, 0.4, 0.6, 0.8):
+    for v in (-0.2, -0.1, 0.0, 0.1, 0.2, 0.3):
         s.line(at(v), 12, at(v), bottom, INK if v == 0 else LINE)
         s.text(at(v), bottom + 17, "0" if v == 0 else signed(v, 1), 12, SOFT, "middle")
-    s.text(at(0.3), bottom + 36, "Average result per trade after costs, in R (1 R = the amount risked)", 12, SOFT, "middle")
+    s.text(at(0.05), bottom + 36, "Average result per trade after costs, in R (1 R = the amount risked)", 12, SOFT, "middle")
     for i, (name, r) in enumerate(rows):
-        y, color = 30 + i * 34, BLUE if r["low"] > 0 else GREY
-        s.text(x0 - 14, y + 4, name, 13, INK, "end", i == 0)
+        y, color = 30 + i * 34, BLUE if r["low"] > 0 else ORANGE if r["high"] < 0 else GREY
+        s.text(x0 - 14, y + 4, name, 13, INK, "end", not name.startswith(" "))
         s.line(at(r["low"]), y, at(r["high"]), y, color, 3)
         s.parts.append(
             f'<circle cx="{at(r["mean_r"]):.1f}" cy="{y}" r="6" fill="{color}" stroke="#fff" stroke-width="2">'
@@ -109,45 +96,72 @@ def averages(rows: list[tuple[str, dict]]) -> None:
     s.save("averages")
 
 
-def years(rows: list[list[float]]) -> None:
-    s = Svg(250, "Trend follow, average result per trade in each year")
+def years(rows: list[dict]) -> None:
+    s = Svg(250, "Smart breakout, average result per trade in each year")
     x0, zero, step, scale = 40, 185, 78, 360
     s.line(x0 - 10, zero, WIDTH - 20, zero, INK)
-    for i, (year, mean, trades) in enumerate(rows):
+    for i, row in enumerate(rows):
+        year, mean, trades = row["year"], row["mean_r"], row["trades"]
         x, h = x0 + i * step, abs(mean) * scale
         up = mean > 0
         s.bar(x, zero - h if up else zero, 44, h, BLUE if up else ORANGE, f"{year}: {signed(mean, 3)} R, {trades} trades")
         s.text(x + 22, zero - h - 7 if up else zero + h + 16, signed(mean), 13, INK, "middle", True)
         s.text(x + 22, 236, str(year), 12, SOFT, "middle")
-    s.text(x0 - 10, 16, "Average R per trade, all 13 markets, after costs", 12, SOFT)
+    s.text(x0 - 10, 16, "Average R per trade, gold, Bitcoin and Ether, after costs", 12, SOFT)
     s.save("years")
 
 
-def growth(points: list[list[float]]) -> None:
-    s = Svg(290, "A paper account following the trend idea on a gold token, Bitcoin and Ether")
-    x0, x1, y0, y1 = 56, 690, 240, 30
-    t0, t1 = points[0][0], points[-1][0]
-    top = 60
+def one_year(e: dict) -> None:
+    """The spread of 4,000 possible years: half of them in the darker band, nine of ten in the lighter one."""
+    s = Svg(300, "What one year of Smart breakout could look like")
+    x0, x1, y0, y1, low, high = 56, 620, 262, 34, -5, 25
 
-    def at(t: float, v: float) -> tuple[float, float]:
-        return x0 + (x1 - x0) * (t - t0) / (t1 - t0), y0 - (y0 - y1) * (v + 10) / (top + 10)
+    def at(n: float, v: float) -> str:
+        return f"{x0 + (x1 - x0) * n / e['points'][-1]:.1f},{y0 - (y0 - y1) * (v * 100 - low) / (high - low):.1f}"
 
-    for v in (0, 20, 40, 60):
-        _, y = at(t0, v)
+    for v in (-5, 0, 5, 10, 15, 20, 25):
+        y = float(at(0, v / 100).split(",")[1])
         s.line(x0, y, x1, y, INK if v == 0 else LINE)
-        s.text(x0 - 8, y + 4, f"{v}%", 12, SOFT, "end")
-    year_ms = 31_557_600_000
-    for year in range(2022, 2027):
-        t = (year - 1970) * year_ms
-        if t0 - year_ms / 12 <= t <= t1:
-            s.text(max(at(t, 0)[0], x0), y0 + 22, str(year), 12, SOFT, "middle")
-    path = " ".join(f"{x:.1f},{y:.1f}" for x, y in (at(t, v) for t, v in points))
-    s.parts.append(f'<polyline points="{path}" fill="none" stroke="{BLUE}" stroke-width="2" stroke-linejoin="round"/>')
-    x, y = at(*points[-1])
-    s.parts.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="5" fill="{BLUE}" stroke="#fff" stroke-width="2"/>')
-    s.text(x + 10, y + 5, f"{signed(points[-1][1], 0)}%", 13, INK, bold=True)
-    s.text(x0, 16, "Change of the account, risking 0.5% per trade, after costs", 12, SOFT)
-    s.save("growth")
+        s.text(x0 - 8, y + 4, f"{v}%".replace("-", "−"), 12, SOFT, "end")
+    for inner, outer, color in ((0, 4, "#d6e7fb"), (1, 3, "#a9cdf5")):
+        up = [at(n, v) for n, v in zip(e["points"], e["fan"][outer], strict=True)]
+        down = [at(n, v) for n, v in zip(e["points"], e["fan"][inner], strict=True)]
+        s.parts.append(f'<polygon points="{" ".join(up + down[::-1])}" fill="{color}"/>')
+    middle = " ".join(at(n, v) for n, v in zip(e["points"], e["fan"][2], strict=True))
+    s.parts.append(f'<polyline points="{middle}" fill="none" stroke="{BLUE}" stroke-width="2"/>')
+    for name, v in (("Good year", e["good"]), ("Middle", e["typical"]), ("Bad year", e["bad"])):
+        y = float(at(0, v).split(",")[1])
+        s.text(x1 + 10, y + 4, f"{name} {signed(v * 100, 1)}%", 13, INK, bold=True)
+    s.text(x0, 16, "Change of the account at 0.5% risk per trade, after costs", 12, SOFT)
+    s.text(x0, y0 + 24, "Start of the year", 12, SOFT)
+    s.text(x1, y0 + 24, f"After {e['trades']} trades", 12, SOFT, "end")
+    s.save("one-year")
+
+
+def heat(name: str, title: str, times: list[str], rows: list[tuple[str, dict]]) -> None:
+    """Every indicator on every candle length. The number is the share won, the colour is what was left after costs."""
+    x0, w, h = 190, 60, 24
+    s = Svg(64 + h * len(rows), title)
+    for i, t in enumerate(times):
+        s.text(x0 + i * w + w / 2, 18, t, 12, SOFT, "middle")
+    for j, (what, cells) in enumerate(rows):
+        y = 28 + j * h
+        s.text(x0 - 12, y + 16, what, 12, INK, "end")
+        for i, t in enumerate(times):
+            c = cells[t]
+            strength = min(abs(c["mean_r"]) / 0.2, 1)
+            end = (37, 125, 224) if c["mean_r"] > 0 else (244, 114, 48)
+            color = "#" + "".join(f"{round(240 + (v - 240) * strength):02x}" for v in end)
+            tip = f"{what}, {t}: won {c['win_rate']:.0%}, {signed(c['mean_r'], 3)} R, {c['trades']:,} trades"
+            s.bar(x0 + i * w + 1, y + 1, w - 2, h - 2, color, tip)
+            s.text(x0 + i * w + w / 2, y + 16, f"{c['win_rate']:.0%}", 12, INK, "middle", c["verdict"] == "EARNED")
+    y = 28 + h * len(rows) + 10
+    s.bar(x0, y, 12, 12, BLUE)
+    s.text(x0 + 18, y + 11, "Earned after costs", 12, SOFT)
+    s.bar(x0 + 160, y, 12, 12, ORANGE)
+    s.text(x0 + 178, y + 11, "Lost after costs", 12, SOFT)
+    s.text(x0 + 310, y + 11, "Number = share won. Bold = clearly ahead.", 12, SOFT)
+    s.save(name)
 
 
 def caught(rows: list[dict]) -> None:
@@ -164,20 +178,28 @@ def caught(rows: list[dict]) -> None:
 
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-    m = json.loads((ROOT / "docs" / "quality" / "measurements_2.0.json").read_text(encoding="utf-8"))
-    ideas = json.loads((ROOT / "marketmind" / "research" / "long_check.json").read_text(encoding="utf-8"))["ideas"]
-    names = {
-        "trend_follow|4h": "Trend follow, 4h", "squeeze_breakout|4h": "Squeeze breakout, 4h",
-        "squeeze_breakout|1h": "Squeeze breakout, 1h", "sweep_reversal|4h": "Sweep and return, 4h",
-        "sweep_reversal|1h": "Sweep and return, 1h",
-    }  # fmt: skip
-    rows = [(n, ideas[k]["all"]) for k, n in names.items()]
-    trend = ideas["trend_follow|4h"]
-    times(m["times"])
-    won_lost(rows)
-    averages([rows[0], *((f"   {g}", r) for g, r in trend["groups"].items()), *rows[1:]])
-    years(trend["years"])
-    growth(m["growth"])
+    research = ROOT / "marketmind" / "research"
+    m = json.loads((ROOT / "docs" / "quality" / "measurements_3.0.json").read_text(encoding="utf-8"))
+    ideas = json.loads((research / "long_check.json").read_text(encoding="utf-8"))["ideas"]
+    table = json.loads((research / "indicator_check.json").read_text(encoding="utf-8"))
+    smart, trend = ideas["smart_breakout"], ideas["trend_follow"]
+    names = {"gold_broker": "Gold, broker costs", "gold_okx": "Gold, OKX fees", "crypto": "Bitcoin and Ether"}
+    won_lost([
+        ("Smart breakout (new)", smart["all"]), ("Trend follow (new score)", trend["all"]),
+        ("Squeeze breakout", ideas["squeeze_breakout"]["all"]), ("Sweep and return", ideas["sweep_reversal"]["all"]),
+    ])  # fmt: skip
+    averages([
+        ("Smart breakout", smart["all"]), *((f"   {names[g]}", r) for g, r in smart["groups"].items()),
+        ("   without the score", smart["without_filter"]),
+        ("Trend follow", trend["all"]), *((f"   {names[g]}", r) for g, r in trend["groups"].items()),
+        ("   without the score", trend["without_filter"]),
+        ("Squeeze breakout", ideas["squeeze_breakout"]["all"]), ("Sweep and return", ideas["sweep_reversal"]["all"]),
+    ])  # fmt: skip
+    years(smart["years"])
+    one_year(expect("smart_breakout", 0.5))
+    for market, title in (("gold", "Gold"), ("crypto", "Bitcoin and Ether")):
+        rows = [(INDICATORS[k].name, cells) for k, cells in table["markets"][market]["table"].items()]
+        heat(f"indicators-{market}", f"{title}: every indicator on every candle length", table["times"], rows)
     caught(m["caught"])
 
 

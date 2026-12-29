@@ -9,5 +9,6 @@
 - [x] Check rounds, recorded in `docs/REPORT.md`
 - [x] Report, guide, screenshots
 - [x] Version 2.0: trade chart, trend idea, long check, automatic paper trades, Claude can start the app
+- [x] Version 3.0: trained score, higher win rate, nine timeframes, 20 indicators with results, new risk checks
 
 Waiting for the owner: decisions D22 and D23, a first connection to a real MT5 account, and the missing master prompt.

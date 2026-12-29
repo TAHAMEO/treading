@@ -164,6 +164,17 @@ def test_a_live_trade_sells_half_moves_its_stop_and_keeps_honest_books(w, side):
     assert 0 < closed["r"] < 0.3
 
 
+@pytest.mark.parametrize("side", [Side.LONG, Side.SHORT])
+def test_a_setup_names_the_price_at_which_half_is_closed(w, side):  # noqa: F811
+    _, t = smart(w, side)
+    s = w.e.setups["s"]
+    w.e.setups["plain"] = replace(s, id="plain", strategy="trend_follow", half=0.0)
+    shown = {x["id"]: x for x in views.setups(w.e)["setups"]}
+    entry = float(shown["s"]["live_entry"])
+    assert shown["s"]["half_price"] == pytest.approx(entry + (entry - s.stop) / 2) == pytest.approx(float(t.half))
+    assert shown["plain"]["half_price"] is None
+
+
 def test_the_smallest_size_is_not_split_but_its_stop_still_moves(w):  # noqa: F811
     _, t = smart(w, money="7000")
     assert t.volume == D("0.01")
@@ -182,6 +193,26 @@ def test_half_can_be_sold_only_once(w):  # noqa: F811
     with pytest.raises(ValueError, match="already sold"):
         w.e._half(t, t.half, w.now, inst)
     assert not w.e.db.in_transaction and len(w.e.ledger.entries(LedgerName.PRACTICE)) == 3
+
+
+def test_selling_half_of_bitcoin_with_fees_is_worked_out_by_hand(w):  # noqa: F811
+    btc, opened = INSTRUMENTS["BTC-PERP"], w.now
+    step = btc.volume_step * btc.contract_size
+    assert (step, btc.costs.fee_bps, btc.costs.holding_bps_per_8h) == (D("0.0001"), 5, 1)
+    already_open(w, "BTC-PERP")
+    w.e.db.execute(
+        "UPDATE trades SET units='0.0525', entry='90000.05', stop='87000', risk='160.13', opened_ts=?, trail=3, half='91500'",
+        (opened,),
+    )
+    [t] = w.e.broker.open_trades()
+    done = w.e.broker.take_half(t, D("91500.55"), opened + 12 * HOUR, btc)
+    # Half of 0.0525 is 0.02625, rounded down to whole steps: 0.0262 sold, 0.0263 kept.
+    # 0.0262 x 1500.50 = 39.31. Fees 0.05% of 2358.00 and of 2397.31, holding 0.01% x 1.5 of 2358.00: 2.7314 rounded up.
+    assert (done.units, done.banked_gross, done.banked_costs) == (D("0.0263"), D("39.31"), D("2.74"))
+    assert (done.stop, done.half_ts, done.checked_ts, done.open_risk) == (t.entry, w.now + 12 * HOUR, w.now + 12 * HOUR, 0)
+    assert w.e.broker.open_trades() == [done], "what was saved is what was worked out"
+    booked = [(x.kind, x.amount) for x in w.e.ledger.entries(LedgerName.PAPER)]
+    assert sorted(booked, key=str) == sorted([(Kind.TRADE_PNL, D("39.31")), (Kind.FEE, D("-2.74"))], key=str)
 
 
 @pytest.mark.parametrize(("path", "ends"), [("up", "OPEN"), ("up, back", "STOP"), ("down", "STOP")])
@@ -460,6 +491,41 @@ def test_the_indicator_page_says_what_each_one_did_and_says_now(w):  # noqa: F81
     assert w.e.insight("DEMO-GOLD", "1h") is w.e.insight("DEMO-GOLD", "1h"), "worked out once per candle"
     empty = views.indicators(w.e, "BTC-PERP", "1h")
     assert empty["rows"] == [] and empty["group"] == "crypto" and len(empty["about"]) == 20 and empty["since"] is None
+
+
+def test_the_shown_signals_and_trades_are_the_ones_from_the_test(w):  # noqa: F811
+    a = w.e.analysis("DEMO-GOLD", "5m")
+    ts, close, free = a.context.s.ts, a.context.s.close, w.e.states["DEMO-GOLD"].inst.costs
+    shown = {r["id"]: r for r in insight.look(a, w.e.states["DEMO-GOLD"].inst).rows}
+    cut = 0
+    for name, what in ind.INDICATORS.items():
+        r, found = shown[name], np.nan_to_num(what.fn(a.context.s))
+        at = int(np.flatnonzero(found)[-1])
+        words = {"id": name, "name": what.name, "kind": what.kind, "what": what.what, "signal": what.signal}
+        now = {"side": "long" if found[at] > 0 else "short", "bars_ago": len(ts) - 1 - at, "ts": ts[at], "price": close[at]}
+        results = lab.trades(a.context, name, free)
+        cut += len(results) > 60
+        trades = [
+            {"side": t.side, "from": ts[t.entry_index], "to": ts[t.exit_index], "entry": t.entry, "exit": t.exit,
+             "stop": t.stop, "r": t.r, "reason": t.reason, "half_ts": None}
+            for t in results
+        ][-60:]  # fmt: skip
+        assert r == words | {"now": now, "score": plan.score([t.r for t in results]), "trades": trades}
+    assert cut, "at least one indicator had more trades than are shown"
+    assert insight.agreement([{"trend": x} for x in (1, 1, 1, -1, -1, 0)]) == {"up": 3, "down": 2, "all": 6}
+
+
+def test_one_line_of_the_timeframe_table_is_worked_out_by_hand():
+    """300 calm candles between 99 and 101, then five that close 1 higher each, so every number can be checked on paper."""
+    a = analyse(flat_then(101.0, 102.0, 103.0, 104.0, 105.0, calm=300), "4h", {}, GOLD.costs)
+    rows = [{"now": {"side": s}} for s in ("long", "long", "short")] + [{"now": None}]
+    f = insight._frame(a, GOLD, rows)
+    size = a.context.v.atr[-1]
+    assert (f["trend"], f["buys"], f["sells"], f["high"], f["low"]) == (1, 2, 1, 105.5, 99.0)
+    assert f["move"] == pytest.approx(5 / size) and f["place"] == pytest.approx(6 / 6.5)
+    # Slippage twice, the spread once, and a fee of 0.05% on the way in and on the way out, against a stop three candles away.
+    assert f["cost"] == pytest.approx((0.1 + 0.1 + 0.1 + 2 * 105 * 0.0005) / (3 * size))
+    assert f["closed_ts"] == 305 * H4 and f["restless"] == score.calm_rank(a.context.v.atr, a.context.s.close)[-1]
 
 
 # --- what a year could look like ----------------------------------------------------------------------------

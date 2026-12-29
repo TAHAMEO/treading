@@ -1,0 +1,19 @@
+import sys,json; sys.path.insert(0,'./scripts')
+from long_check import *
+from concurrent.futures import ProcessPoolExecutor
+ms=lambda *a:int(datetime(*a,tzinfo=UTC).timestamp()*1000)
+J=[("gold","XAUUSD",ms(2026,11,13,22),"XAUUSD"),("gold, OKX fees","XAUUSD",ms(2026,11,13,22),"XAU-PERP"),("BTC","BTCUSDT",ms(2026,12,1),"BTC-PERP"),("ETH","ETHUSDT",ms(2026,12,1),"ETH-PERP")]
+def go(j):
+    n,f,since,c=j; rows=np.load(Path(sys.argv[1])/f"{f}.npy"); rows=rows[rows[:,0]>=since-WARM_UP]
+    fr={x:to_series(candles(rows,x)) for x in FRAMES}; ctx={t:replace(backtest.make_context(candles(rows,t),t,fr),costs=INSTRUMENTS[c].costs) for t in ("15m","1h","2h","3h","4h")}
+    return n,{s.id:{str(b):trades(s,ctx,since,b) for b in (True,False)} for s in STRATEGIES.values()}
+if __name__=="__main__":
+    with ProcessPoolExecutor(4) as p: R=dict(p.map(go,J))
+    json.dump(R,open(Path(__file__).with_name('fresh.json'),'w'))
+    for i in STRATEGIES:
+        for b in ("True","False"):
+            for g,ks in (("all three",("gold","BTC","ETH")),*((k,(k,)) for k in R)):
+                r=np.array([t[2] for k in ks for t in R[k][i][b]]); 
+                if len(r): print(f"{i:17} {'as built' if b=='True' else 'no filter':10}{g:15} n {len(r):3} won {np.mean(r>0):.0%} average {r.mean():+.3f} total {r.sum():+.2f}")
+    for k in ("gold","BTC","ETH"):
+        for t in R[k]["smart_breakout"]["True"]: print(k,datetime.fromtimestamp(t[0]/1000,UTC).strftime("%d %b %H:%M"),f"{t[3]//60}h",t[4],f"{t[2]:+.2f} R")

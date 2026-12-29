@@ -279,6 +279,7 @@ def setups(e: Engine) -> dict[str, Any]:
         g = e.judge(s, now)
         strategy = STRATEGIES[s.strategy]
         readings = e.readings(s.symbol, s.timeframe, now)
+        start = float(g.entry or s.entry)
         out.append(
             {
                 **asdict(s), "strategy_name": strategy.name, "idea": strategy.idea,
@@ -289,6 +290,7 @@ def setups(e: Engine) -> dict[str, Any]:
                 "size": asdict(g.size) if g.size and g.size.ok else None,
                 "research": verdicts.get(f"{s.symbol}|{s.strategy}|{s.timeframe}", "NOT_TESTED"),
                 "long_check": plans.checked(s.strategy, e.states[s.symbol].inst), "taken": e.taken(s),
+                "half_price": start + s.half * (start - s.stop) if s.half else None,
                 "groups": combine(readings), "readings": [asdict(r) for r in readings],
             }
         )  # fmt: skip

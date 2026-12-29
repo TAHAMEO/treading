@@ -19,28 +19,50 @@
 
 हर panel पर छोटा **?** है। उसे दबाओ तो वह panel आसान शब्दों में समझा देता है।
 
-## 3. आठ screens
+## 3. नौ screens
 
 | Screen | क्या मिलता है |
 |---|---|
-| Home | सारे markets, आज price कितना चल सकता है और अब तक कितना चल चुका है, alerts, position size |
-| Chart | Live candles, trade कहाँ लेनी है (entry, stop, target), पुरानी trades, और Replay (पुराना समय एक-एक candle चलाकर देखो) |
+| Home | सारे markets, अगला breakout कितना पास है, आज price कितना चल सकता है, alerts, position size |
+| Chart | Live candles, trade कहाँ लेनी है (entry, stop, आधा कहाँ बंद होगा), पुरानी trades, कोई भी indicator, और Replay |
+| **Indicators** | 9 timeframes एक साथ, और 20 indicators में से हर एक का नतीजा: कितने % जीता, कितना कमाया या गँवाया |
 | Order flow | कौन ख़रीद रहा है, कौन बेच रहा है, बड़े orders कहाँ हैं |
-| Setups | मौका है या नहीं, और 16 safety checks |
-| Paper trading | नकली पैसे की trades, नतीजे, journal |
-| Research | कोई idea असली पुराने data पर, costs काटकर, सच में चलता है या नहीं |
+| Setups | मौका है या नहीं, और 18 safety checks |
+| Paper trading | नकली पैसे की trades, कौन सा idea कमा रहा है, journal |
+| Research | हर idea सालों के data पर, costs काटकर; और एक अच्छा या बुरा साल कैसा दिख सकता है |
 | Records | तुम्हारे असली trades और investments की diary |
-| Settings | Limits, Claude, MT5, theme, और सब कुछ ठीक चल रहा है या नहीं |
+| Settings | Limits, कौन सा idea चले, gold का खर्च, Claude, MT5, theme |
 
-### Chart पर trade के zones कैसे पढ़ें
+### Trade plan कैसे पढ़ें
 
-1. Chart में दाईं तरफ़ **Trade plan** से idea चुनो। शुरुआत **Trend follow** और **4h** से करो।
-2. Chart पर लाल डिब्बा entry से stop तक है: इतना risk है। हरा डिब्बा entry से target तक है। Trend follow में target नहीं होता, stop price के पीछे-पीछे चलता है।
-3. **Buy above** या **Sell below** वह price है जिसका idea इंतज़ार कर रहा है। Candle उसके पार **बंद** हो, तभी signal बनता है।
-4. पतली lines पुरानी trades हैं: नीली जीती, नारंगी हारी।
-5. **Trade it on paper by itself** चालू करोगे तो app नकली पैसे से खुद trade लेगी। यह शुरू में बंद रहता है। Bitcoin और Ether के लिए Settings में **Crypto paper trading** भी चालू करना होगा।
+1. **Chart** खोलो और ऊपर **1h, 2h, 3h या 4h** चुनो। हर timeframe के पास तीर है: price अपने average से ऊपर है या नीचे।
+2. दाईं तरफ़ idea चुनो। शुरुआत **Smart breakout** से करो।
+3. लाल डिब्बा = जितना risk है। हरा डिब्बा = जहाँ आधी trade मुनाफ़े में बंद होगी (**Take half**)। उसके बाद stop entry पर आ जाता है और बाकी आधी trade price के साथ चलती है।
+4. **Buy above / Sell below**: candle इस price के पार **बंद** हो, तभी बात बनती है।
+5. **Score**: app हर breakout को करीब 3,80,000 पुराने breakouts से मिलाकर number देती है। **62% से कम** हो तो trade नहीं लेती। नीचे कारण भी लिखे होते हैं।
+6. **Trade it on paper by itself** चालू करोगे तो app नकली पैसे से खुद trade लेगी। Bitcoin और Ether के लिए Settings में **Crypto paper trading** भी चालू करो।
 
-**Trend follow के बारे में सच:** 13 markets की 2,179 पुरानी trades में यह 36% जीता और 64% हारा। फ़ायदा इसलिए बचा क्योंकि औसत जीत, औसत हार से करीब 2.4 गुना बड़ी थी। लगातार 16 हार भी आई हैं। सिर्फ़ gold पर यह अभी साबित नहीं हुआ है। इसलिए अभी सिर्फ़ paper पर चलाओ।
+**Gold के लिए ज़रूरी:** OKX की fees पर दोनों ideas gold में घाटे में रहे। Broker का खर्च कम होता है। **Settings → Gold costs → Gold broker** चुनो, तभी app gold में खुद paper trade लेगी।
+
+### Indicators screen कैसे पढ़ें
+
+1. ऊपर की table बताती है कि इस वक्त 5 मिनट से 1 दिन तक हर timeframe क्या कह रहा है।
+2. नीचे की रंगीन table में हर खाना एक indicator + एक timeframe है। **नीला = कमाया, नारंगी = गँवाया।** रंग जितना गहरा, असर उतना बड़ा। **✓** = साफ़ आगे, **?** = किस्मत भी हो सकती है।
+3. किसी भी खाने को दबाओ: दाईं तरफ़ समझाया होता है कि वह indicator क्या है, आख़िरी signal क्या था, और नतीजा क्या रहा।
+4. **Show it on the chart** दबाओ: उसकी lines और उसकी पुरानी trades live chart पर दिखेंगी।
+
+**सच बात:** 45 लाख test trades में gold पर कोई भी अकेला indicator साफ़ फ़ायदे में नहीं निकला। छोटी candles (5m, 10m) पर सबसे ज़्यादा नुकसान है, क्योंकि खर्च छोटे stop को खा जाता है।
+
+### दोनों ideas का सच
+
+| | Smart breakout | Trend follow |
+|---|---|---|
+| जीती | 65% | 36% |
+| औसत जीत / औसत हार | +0.56 R / −0.84 R | +1.52 R / −0.65 R |
+| एक trade का औसत | +0.08 R | +0.12 R |
+| लगातार सबसे ज़्यादा हार | 6 | 15 |
+
+ये नतीजे उन सालों के हैं जो score ने सीखते वक्त नहीं देखे थे। फिर भी सिर्फ़ gold पर फ़ायदा अभी पक्का साबित नहीं है, और करीब हर 8 में से 1 साल घाटे का हो सकता है। **Squeeze breakout** और **Sweep and return** सालों में घाटे में रहे; वे सिर्फ़ सीखने के लिए हैं। इसलिए अभी सिर्फ़ paper पर चलाओ।
 
 ## 4. रोज़ का एक काम
 
@@ -52,7 +74,7 @@ Live market पर paper trade से पहले किसी भी economic 
 2. MarketMind में **Settings → Connections → Connect Claude Desktop** दबाओ।
 3. Claude को पूरा बंद करके फिर खोलो।
 4. Claude से बोलो: **"connect"**। MarketMind बंद हो तो Claude उसे खुद खोल देगा, फिर live prices बताएगा।
-5. फिर पूछो: "gold में अगली trade कहाँ है?", "मेरा gold setup BLOCKED क्यों है?" या "मेरी paper trades देखो, मैं क्या गलती कर रहा हूँ?"
+5. फिर पूछो: "gold में अगली trade कहाँ है?", "सारे timeframes क्या कह रहे हैं?", "RSI का नतीजा कैसा रहा?", "मेरा gold setup BLOCKED क्यों है?" या "मेरी paper trades देखो, मैं क्या गलती कर रहा हूँ?"
 
 यह उसी computer के Claude में चलता है जिस पर MarketMind है। Phone या website वाला Claude तुम्हारे computer तक नहीं पहुँच सकता।
 
@@ -70,6 +92,8 @@ Claude app खोल सकता है और पढ़ सकता है।
 
 **All tests side by side** में हर idea हर market पर दिखता है। जो idea सिर्फ़ एक खाने में अच्छा दिखे और बाकी में नहीं, वह शायद किस्मत है।
 
+**What could one year look like?** में risk बदलकर देखो कि बीच का, अच्छा और बुरा साल कैसा हो सकता है।
+
 "1 R" मतलब एक trade में जितना risk लिया। +0.5 R मतलब risk का आधा कमाया।
 
 ## 8. कुछ गड़बड़ हो तो
@@ -86,6 +110,7 @@ Claude app खोल सकता है और पढ़ सकता है।
 ## 10. याद रखो
 
 - App असली order कहीं नहीं भेज सकती।
+- Account अपने सबसे ऊँचे स्तर से 10% गिर जाए तो नई trades रुक जाती हैं। पहले देखो क्या गड़बड़ हुई, फिर Settings में **Start again** दबाओ।
 - ELIGIBLE का मतलब "safety checks पास", "जीत पक्की" नहीं।
 - OKX का gold तुम्हारे broker के XAUUSD से अलग market है। Prices पास-पास चलते हैं, बराबर नहीं होते।
 - यह financial सलाह नहीं है।

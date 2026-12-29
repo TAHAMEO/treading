@@ -50,7 +50,7 @@ export interface Evidence { symbol: string; timeframe: Timeframe; groups: Groups
 export interface Check { order: number; code: string; name: string; passed: boolean; message: string }
 export type ResearchVerdict = "PASSED" | "NOT_PROVEN" | "TOO_FEW_TRADES" | "NOT_TESTED";
 export interface Setup {
-  id: string; symbol: string; timeframe: Timeframe; strategy: string; side: Side; created_ts: number; expires_ts: number; entry: number; stop: number; target: number | null; trail: number; half: number; score: number | null; reason: string; long_check: LongResult | null; taken: boolean;
+  id: string; symbol: string; timeframe: Timeframe; strategy: string; side: Side; created_ts: number; expires_ts: number; entry: number; stop: number; target: number | null; trail: number; half: number; half_price: number | null; score: number | null; reason: string; long_check: LongResult | null; taken: boolean;
   strategy_name: string; idea: string; instrument: string; decimals: number; simulated: boolean; volume_name: string; verdict: "ELIGIBLE" | "BLOCKED"; primary: Check | null; checks: Check[]; live_entry: string | null;
   size: { volume: string; risk_budget: string; loss_at_stop: string; cost_at_stop: string; notional: string } | null; research: ResearchVerdict; groups: Groups; readings: Reading[];
 }

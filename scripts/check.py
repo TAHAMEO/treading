@@ -24,6 +24,8 @@ COVERAGE = {
     "engine/commands.py": 90, "features/orderflow.py": 90, "features/structure.py": 90, "features/volatility.py": 90,
     "strategy/signals.py": 90, "book/sync.py": 90, "evidence/readings.py": 85, "research/backtest.py": 90,
     "research/stats.py": 88, "api/server.py": 85, "api/views.py": 85, "data/okx.py": 75, "data/mt5_readonly.py": 75,
+    "strategy/score.py": 95, "features/indicators.py": 95, "research/indicators.py": 95, "engine/plan.py": 90,
+    "engine/insight.py": 90,
 }  # fmt: skip
 
 

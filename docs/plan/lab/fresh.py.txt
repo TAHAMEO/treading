@@ -1,0 +1,30 @@
+import httpx,io,zipfile,sys,time,numpy as np
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from datetime import date,timedelta,datetime,timezone
+OUT=Path('fresh'); OUT.mkdir(exist_ok=True)
+def day(a):
+    p,d=a; r=httpx.get(f"https://data.binance.vision/data/spot/daily/klines/{p}/5m/{p}-5m-{d}.zip",timeout=60); 
+    if r.status_code==404: return []
+    r.raise_for_status(); z=zipfile.ZipFile(io.BytesIO(r.content)); L=[x.split(',') for x in z.read(z.namelist()[0]).decode().splitlines()]
+    return [((t//1000 if t>1e14 else t),*map(float,x[1:6]),float(x[9])) for x in L if x[0].isdigit() for t in [int(x[0])]]
+D=[str(date(2026,12,1)+timedelta(i)) for i in range(28)]
+for p in ('BTCUSDT','ETHUSDT'):
+    with ThreadPoolExecutor(6) as e: new=np.array([r for m in e.map(day,[(p,d) for d in D]) for r in m])
+    old=np.load(f'm5/{p}.npy'); x=np.concatenate([old,new]); x=x[np.unique(x[:,0],return_index=True)[1]]
+    np.save(OUT/f'{p}.npy',x); print(p,len(new),'new candles of',28*288,'largest gap min',np.diff(x[-9000:,0]).max()/6e4)
+ms=lambda *a:int(datetime(*a,tzinfo=timezone.utc).timestamp()*1000)
+rows=[];after=ms(2026,12,29);c=httpx.Client(timeout=30)
+while after>ms(2026,11,2):
+    r=c.get("https://www.okx.com/api/v5/market/history-candles",params=dict(instId="XAU-USDT-SWAP",bar="5m",limit=100,after=after)).json()
+    if r.get('code')!='0': print(r); time.sleep(1); continue
+    q=r['data']; rows+=[(int(x[0]),*map(float,x[1:5]),float(x[5]),0.) for x in q]; after=int(q[-1][0]); time.sleep(.11)
+n=np.array(rows); n=n[np.unique(n[:,0],return_index=True)[1]]; old=np.load('m5/XAUUSD.npy')
+print('old ends',datetime.fromtimestamp(old[-1,0]/1000,timezone.utc),old.shape,n.shape)
+_,a,b=np.intersect1d(old[:,0],n[:,0],return_indices=True); q=old[a,4]/n[b,4]; k=np.median(q); print('both have',len(a),'scale',k,'spread of the ratio',q.std())
+print('change of 5-minute closes, correlation',np.corrcoef(np.diff(np.log(old[a,4])),np.diff(np.log(n[b,4])))[0,1])
+new=n[n[:,0]>old[-1,0]].copy(); new[:,1:5]*=k
+# Only the hours in which the main gold market trades, like the spot file.
+t=[datetime.fromtimestamp(x/1000,timezone.utc) for x in new[:,0]]
+ok=np.array([not(x.weekday()==5 or (x.weekday()==4 and x.hour>=22) or (x.weekday()==6 and x.hour<23) or x.hour==22) for x in t]); new=new[ok]
+np.save(OUT/'XAUUSD.npy',np.concatenate([old,new[:,:old.shape[1]]])); print('gold new',len(new))

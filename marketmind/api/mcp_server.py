@@ -90,7 +90,9 @@ def build() -> MCPServer:
         data = _get(f"/api/indicators/{symbol}/{timeframe}")
         if "error" in data:
             return data
-        table = data.pop("check")["markets"][data["group"]]["table"]
+        market = data.pop("check")["markets"][data["group"]]
+        table = market["table"]
+        data["many_years"] = [time.strftime("%Y-%m", time.gmtime(market[k] / 1000)) for k in ("from_ts", "to_ts")]
         data.pop("about")
         for row in data["rows"]:
             row.pop("trades")
@@ -147,7 +149,7 @@ def build() -> MCPServer:
 
     @server.tool(annotations=READ_ONLY)
     def get_setups() -> dict[str, Any]:
-        """Current setups with the safety gate's verdict and every check."""
+        """Current setups: entry, stop, where half is closed, the score, and the safety gate's verdict and checks."""
         return _get("/api/setups")
 
     @server.tool(annotations=READ_ONLY)

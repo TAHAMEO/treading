@@ -150,6 +150,8 @@ async def test_claude_can_only_read(client, monkeypatch):
         result = await server.call_tool(t.name, needs)
         text = str(result)
         assert "curves" not in text and "mt5_login" not in text and '"error": "MarketMind is not' not in text, t.name
+    rows = (await server.call_tool("get_indicators", {"symbol": "DEMO-GOLD"})).structured_content
+    assert rows["many_years"][0] == "2009-03" and rows["rows"][0]["over_many_years"]["trades"] > 100
     assert "post" not in (SRC / "api/mcp_server.py").read_text().lower()
 
 

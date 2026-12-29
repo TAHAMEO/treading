@@ -104,6 +104,15 @@ version, which uses the spread seen between tries, marked strong ideas down when
 - **Claude says connect:** the `connect` tool starts the app if it is closed. Every other tool only reads.
 - **Faster and steadier:** candles kept between starts, research in parallel, a silent connection noticed after 5 seconds.
 
+## 7d. Version 3.0
+
+- **Smart breakout:** the breakout entry with a trained score, half closed early, stop to the entry, the rest follows price. Trend follow now uses the same score.
+- **Nine timeframes:** 5m, 10m, 15m, 30m, 1h, 2h, 3h, 4h and 1D together in one table, and five of them inside the score.
+- **Indicators:** 20 of them, each with its result over many years, its last signal, its lines and its trades on the live chart.
+- **Risk:** two more safety checks (18 now): a stop after a fall from the best, and only one trade per market family in one direction.
+- **Gold costs** can be OKX or a broker, and the app only trades by itself where the long check was ahead at those costs.
+- **What could one year look like:** good and bad years drawn from the idea's real results.
+
 ## 8. Order of work
 
 1. Core, features, book sync, with tests
