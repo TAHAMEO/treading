@@ -68,6 +68,24 @@ and its licence was not confirmed. No code was copied from it.
   ([FCA](https://www.fca.org.uk/publications/research-notes/research-note-digital-engagement-practices-trading-apps-experiment)).
   This supports the "no celebration" rule in the motion prompt.
 
+## 4a. Our own check of the best-looking idea (29 December 2026)
+
+Squeeze breakout on 1-hour gold candles looked good on the OKX contract (+0.34 R over 84 trades), but 84 trades are too few.
+So it was tested again on gold prices from before that contract existed. The plan was written down before any result was seen.
+
+- Data: PAXGUSDT, a token backed by gold, from the [Binance public files](https://data.binance.vision/): 40,325 one-hour candles,
+  1 September 2020 to 8 April 2025, 19 missing, none impossible. A one-off check; the data is not part of the app.
+- Method: the app's own study, unchanged. Unseen period from 5 July 2022.
+
+| Idea | Trades | Average | Likely range | Verdict |
+|---|---|---|---|---|
+| Squeeze breakout, 1h (the main test) | 309 | -0.11 R | -0.23 to 0.00 | Not proven, and negative |
+| Squeeze breakout, 4h | 79 | -0.06 R | -0.33 to +0.21 | Too few trades |
+| Sweep and return, 1h | 589 | -0.05 R | -0.15 to +0.05 | Not proven |
+| Sweep and return, 4h | 139 | +0.11 R | -0.12 to +0.32 | Not proven |
+
+The good result did not repeat. The token is not the broker's XAUUSD, but a real edge in gold should have shown here too.
+
 ## 4b. Newest work (2025 and 2026, read as abstracts and summaries only)
 
 | Finding | Source | What the app does with it |

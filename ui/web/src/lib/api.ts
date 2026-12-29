@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
-import type { ChartData, Diagnostics, Evidence, Flow, HeatRow, LargeTraders, Live, Overview, Paper, Records, Research, Setups, Timeframe, TradeRow } from "./types";
+import type { ChartData, Diagnostics, Evidence, Flow, HeatRow, LargeTraders, Live, Overview, Paper, Records, Research, Setups, Study, Timeframe, TradeRow } from "./types";
 import { useUi } from "./store";
 
 async function get<T>(path: string): Promise<T> {
@@ -18,6 +18,8 @@ export const useSetups = () => useApi<Setups>("setups", 2000);
 export const usePaper = (l: "PAPER" | "PRACTICE") => useApi<Paper>(`paper/${l}`, 1500);
 export const useRecords = () => useApi<Records>("records", 5000);
 export const useResearch = () => useApi<Research>("research", 2000);
+/** A finished test never changes, so it is fetched once. */
+export const useStudy = (id: number | undefined) => useQuery({ queryKey: ["study", id], queryFn: () => get<Study>(`study/${String(id)}`), enabled: id !== undefined, staleTime: Infinity, placeholderData: (old) => old });
 export const useLargeTraders = (on: boolean) => useApi<LargeTraders>("large-traders", 60000, on);
 export const useDiagnostics = () => useApi<Diagnostics>("diagnostics", 2000);
 

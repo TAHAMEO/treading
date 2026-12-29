@@ -70,7 +70,8 @@ Ctrl+K, light and dark themes, a reduced-motion switch, and one double-click fil
 
 On unseen data, after costs, it must beat not trading, a simple breakout rule and the same idea without its filter; have at least
 100 unseen trades; have the low end of its 95% range above zero; and have a deflated Sharpe probability of at least 95% given
-every variation ever tried. Otherwise it stays "not proven" and can only be used on paper.
+every variation ever tried. The allowance for luck assumes worthless ideas differ only by chance (1 / sqrt(trades)); the paper's
+version, which uses the spread seen between tries, marked strong ideas down when weak ones were tested beside them (bug 19). Otherwise it stays "not proven" and can only be used on paper.
 
 ## 7. Decisions made here because the master prompt was missing
 

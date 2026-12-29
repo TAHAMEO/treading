@@ -122,9 +122,7 @@ def _curve(results: Sequence[Result], ctx: Context, points: int = 300) -> list[t
     return out[::step] + ([out[-1]] if out and (len(out) - 1) % step else [])
 
 
-def study(
-    bars: Sequence[Bar], timeframe: str, strategy_id: str, costs: CostModel, past_trials: Sequence[float]
-) -> dict[str, Any]:
+def study(bars: Sequence[Bar], timeframe: str, strategy_id: str, costs: CostModel, past_trials: int) -> dict[str, Any]:
     """The full test for one idea, against its unfiltered version and the yardsticks, on the same unseen data."""
     strategy = STRATEGIES[strategy_id]
     ctx = make_context(bars, timeframe)
@@ -137,7 +135,7 @@ def study(
     new_trials = [x for w in runs.values() for x in w.trial_sharpes]
     table = {name: stats.summarise([t.r for t in w.unseen]) for name, w in runs.items()}
     idea = table["idea"]
-    chance = stats.deflated_sharpe([t.r for t in runs["idea"].unseen], [*past_trials, *new_trials])
+    chance = stats.deflated_sharpe([t.r for t in runs["idea"].unseen], past_trials + len(new_trials))
     zero = Decimal(0)
     free = CostModel("none", fee_bps=zero, slippage=zero, assumed_spread=zero, holding_bps_per_8h=zero)
     before_costs = stats.summarise([t.r for t in walk_forward(ctx, strategy.signals, free).unseen])
@@ -174,7 +172,7 @@ def study(
         "table": {k: v.to_dict() for k, v in table.items()},
         "before_costs": before_costs.to_dict(),
         "chance_real": chance,
-        "trials": len(past_trials) + len(new_trials),
+        "trials": past_trials + len(new_trials),
         "new_trials": new_trials,
         "unseen_from": int(ctx.s.ts[test_from]),
         "unseen_to": int(ctx.s.ts[-1]),

@@ -1,7 +1,7 @@
 /** Plain explanations behind every "?" button. */
 export const HELP = {
   markets: "Each line is one market the app can watch. A grey status means the data is missing, and the app tells you why instead of guessing.",
-  range: "How far price may travel today from its high to its low. It says nothing about direction. The app scores its own past forecasts so you can judge it.",
+  range: "How far price may travel today from its high to its low. It says nothing about direction. During the day the estimate is updated with how far price has already travelled. The app scores its own past forecasts so you can judge it.",
   todo: "Things the app needs from you before it can work fully.",
   news: "Big economic news can move gold violently. The app blocks new paper trades near events you list here. Each day, look at an economic calendar and confirm that you did.",
   alerts: "The app tells you when a price is reached. It only works while the app is open.",
@@ -23,6 +23,7 @@ export const HELP = {
   paper: "Paper trades use no real money. Paper uses live prices; Practice uses made-up prices. Their results are never mixed.",
   curve: "Your balance after each entry.",
   research: "Runs an idea on real past prices. Settings are picked on older data, then tested on data the idea has not seen. Costs are included.",
+  scoreboard: "The newest result of every test, in one place. Green numbers passed every check. If an idea works in one box and not in the others, luck is the likely reason. Press a number to see that test.",
   compare: "Average result per trade. 1 R is the amount risked. The bar is the range the true average probably lies in: if it touches zero, the result could be luck.",
   data: "Research needs real history. The app downloads it once, checks every candle, and refuses data with problems.",
   investing: "Things you bought to keep. You type these in; the app never buys anything.",

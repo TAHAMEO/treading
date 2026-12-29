@@ -121,7 +121,14 @@ def create_app(engine: Engine) -> FastAPI:
 
     @app.get("/api/history-check/{symbol}")
     async def history_check(symbol: SymbolParam) -> dict[str, Any]:
-        return views.history_check(engine, symbol)
+        return await asyncio.to_thread(views.history_check, engine, symbol)
+
+    @app.get("/api/study/{study_id}")
+    async def study(study_id: Annotated[int, PathParam(ge=1, le=2**53)]) -> dict[str, Any]:
+        try:
+            return views.study(engine, study_id)
+        except LookupError as error:
+            raise HTTPException(404, str(error)) from None
 
     @app.get("/api/large-traders")
     async def large_traders() -> dict[str, Any]:

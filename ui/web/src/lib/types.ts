@@ -7,7 +7,7 @@ export type TradeRow = [id: number, ts: number, price: number, qty: number, buy:
 export type Level = [price: number, size: number];
 export type HeatRow = [ts: number, mid: number, bids: Level[], asks: Level[]];
 
-export interface Forecast { for_day: number; typical_pct: number; wide_pct: number; scored_days: number; error: number; naive_error: number; inside_wide: number | null; better_than_naive: boolean }
+export interface Forecast { for_day: number; typical_pct: number; wide_pct: number; scored_days: number; error: number; naive_error: number; inside_wide: number | null; better_than_naive: boolean; so_far_pct: number; bars_seen: number }
 export interface Channel { id: string; name: string; status: Status; text: string }
 export interface Instrument {
   symbol: string; name: string; note: string; source: string; kind: string; unit: string; decimals: number; simulated: boolean; is_gold: boolean; is_crypto: boolean;
@@ -72,7 +72,9 @@ export interface Study {
   id: number; ts: number; symbol: string; cost_symbol: string; strategy: string; timeframe: string; costs: string; verdict: ResearchVerdict; tests: { id: string; text: string; passed: boolean }[];
   table: Record<RunName, Summary>; before_costs: Summary; chance_real: number | null; trials: number; unseen_from: number; unseen_to: number; curves: Record<RunName, [number, number][]>; data: DataCheck;
 }
-export interface Research { data: { symbol: string; name: string; bars: number; first_ts: number | null; last_ts: number | null }[]; results: Study[]; strategies: Idea[]; trials: number; job: Job }
+/** One line per finished test. The full test is loaded only when it is opened. */
+export interface StudyLine { id: number; ts: number; symbol: string; cost_symbol: string; strategy: string; timeframe: string; verdict: ResearchVerdict; chance_real: number | null; trades: number; mean_r: number | null; low: number | null; high: number | null }
+export interface Research { data: { symbol: string; name: string; bars: number; first_ts: number | null; last_ts: number | null }[]; results: StudyLine[]; strategies: Idea[]; trials: number; job: Job }
 export interface LargeTraders { error: string; rank: number | null; weeks: [ts: number, long: number, short: number, net: number, oi: number][] }
 export interface Diagnostics {
   now: number; version: string; system: string; python: string; uptime_ms: number; loop_ms: number; system_errors: string[]; tasks: { name: string; running: boolean }[];

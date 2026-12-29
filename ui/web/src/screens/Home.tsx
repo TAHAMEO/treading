@@ -3,9 +3,9 @@ import { type SubmitEvent, useState } from "react";
 import { Sparkline } from "../charts/line";
 import { Chip, Empty, Field, LiveNumber, Panel, Result, Stat, StatusChip } from "../design/components";
 import { useCommand } from "../lib/api";
-import { atShort, atUtcDay, money, percent, price, share } from "../lib/format";
+import { atShort, money, percent, price, share } from "../lib/format";
 import { useUi } from "../lib/store";
-import type { Instrument, Job, Overview } from "../lib/types";
+import type { Forecast, Instrument, Job, Overview } from "../lib/types";
 import { useInstrument } from "./shared";
 
 function Markets({ o }: { o: Overview }) {
@@ -37,6 +37,21 @@ function Markets({ o }: { o: Overview }) {
   );
 }
 
+/** How much of the expected range today has already used. */
+function Travelled({ f }: { f: Forecast }) {
+  const end = Math.max(f.wide_pct, f.so_far_pct) * 1.08;
+  const at = (v: number) => `${(v / end) * 100}%`;
+  const used = f.so_far_pct / f.typical_pct;
+  return (
+    <div>
+      <div className="travel" role="img" aria-label={`So far today price has travelled ${price(f.so_far_pct, 2)}%. A typical finish is ${price(f.typical_pct, 2)}%, a wide one ${price(f.wide_pct, 2)}%.`}>
+        <i style={{ width: at(f.so_far_pct) }} /><u style={{ left: at(f.typical_pct) }} /><u className="wide" style={{ left: at(f.wide_pct) }} />
+      </div>
+      <p className="small">So far today: <span className="num">{price(f.so_far_pct, 2)}%</span>, {used >= 0.995 ? "already a typical full day" : `${share(used)} of a typical full day`}.</p>
+    </div>
+  );
+}
+
 function Range({ i, job }: { i: Instrument; job: Job }) {
   const f = i.forecast;
   const today = i.closes;
@@ -47,12 +62,13 @@ function Range({ i, job }: { i: Instrument; job: Job }) {
     <Panel title="How far price may travel" help="range">
       {!f ? <Empty action={real ? <button className="btn" disabled={busy || job.running} onClick={() => void send("DOWNLOAD_HISTORY", { symbol: i.symbol })}>{job.running ? job.text : "Download history"}</button> : undefined}>{real ? `The app works this out from ${i.name} history. Downloading it takes about half a minute and is free.` : "This needs real price history, which is available for the OKX markets."}</Empty> : (
         <div className="stack">
-          <div className="stats">
+          <dl className="stats">
             <Stat label="Typical day"><span className="num">{price(f.typical_pct, 2)}%</span></Stat>
             <Stat label="Wide day"><span className="num">{price(f.wide_pct, 2)}%</span></Stat>
             <Stat label="In price, typical"><span className="num">{price((now * f.typical_pct) / 100, i.decimals)}</span></Stat>
-          </div>
-          <p className="small muted">For {atUtcDay(f.for_day)}, from the day's high to its low. No direction is implied. Tested on {f.scored_days} past days: the range stayed inside "wide" on {share(f.inside_wide)} of them, and the forecast's error was {f.better_than_naive ? `${share(1 - f.error / f.naive_error)} smaller than` : "no better than"} simply repeating recent days.</p>
+          </dl>
+          {f.bars_seen > 0 && <Travelled f={f} />}
+          <p className="small muted">For the day that ends at {atShort(f.for_day + 86_400_000)}, from its high to its low. No direction is implied. {f.bars_seen > 0 ? "Updated every 15 minutes. At this hour on" : "On"} {f.scored_days} past days, the range stayed inside "wide" on {share(f.inside_wide)} of them, and the forecast's error was {f.better_than_naive ? `${share(1 - f.error / f.naive_error)} smaller than` : "no better than"} simply expecting a day like the last ones.</p>
         </div>
       )}
     </Panel>

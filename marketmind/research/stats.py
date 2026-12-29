@@ -69,16 +69,19 @@ def summarise(r: Sequence[float]) -> Summary:
     )  # fmt: skip
 
 
-def expected_best_sharpe(trials: Sequence[float]) -> float:
-    """The best result luck alone would give after this many tries (Bailey and Lopez de Prado, 2014)."""
-    n = len(trials)
-    if n < 2:
+def expected_best_sharpe(tries: int, trades: int) -> float:
+    """The best result luck alone would give after this many tries (Bailey and Lopez de Prado, 2014).
+
+    Ideas with no edge still differ by luck, by 1 / sqrt(trades). The paper uses the spread seen between the tries instead,
+    but a good idea tried beside poor ones widens that spread, and so raises the bar against itself.
+    """
+    if tries < 2:
         return 0.0
-    spread = float(np.std(np.asarray(trials), ddof=1))
-    return spread * ((1 - EULER) * NORMAL.inv_cdf(1 - 1 / n) + EULER * NORMAL.inv_cdf(1 - 1 / (n * math.e)))
+    inv = NORMAL.inv_cdf
+    return ((1 - EULER) * inv(1 - 1 / tries) + EULER * inv(1 - 1 / (tries * math.e))) / math.sqrt(trades - 1)
 
 
-def deflated_sharpe(r: Sequence[float], trials: Sequence[float]) -> float | None:
+def deflated_sharpe(r: Sequence[float], tries: int) -> float | None:
     """Probability that the true Sharpe beats the best that luck would give. 0.95 or more is needed."""
     s = sharpe(r)
     n = len(r)
@@ -90,4 +93,4 @@ def deflated_sharpe(r: Sequence[float], trials: Sequence[float]) -> float | None
     spread = 1 - skew * s + (kurt - 1) / 4 * s * s
     if spread <= 0:
         return None
-    return NORMAL.cdf((s - expected_best_sharpe(trials)) * math.sqrt(n - 1) / math.sqrt(spread))
+    return NORMAL.cdf((s - expected_best_sharpe(tries, n)) * math.sqrt(n - 1) / math.sqrt(spread))

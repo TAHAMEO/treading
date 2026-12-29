@@ -1,10 +1,10 @@
-import { DownloadCloud, FlaskConical } from "lucide-react";
+import { DownloadCloud, FlaskConical, ListChecks } from "lucide-react";
 import { type SubmitEvent, useMemo, useState } from "react";
 import { LineChart, type LineSeries } from "../charts/line";
 import { CheckRow, Empty, Field, Note, Panel, Skeleton } from "../design/components";
-import { useCommand, useResearch } from "../lib/api";
+import { useCommand, useResearch, useStudy } from "../lib/api";
 import { atDay, atShort, price, r, share } from "../lib/format";
-import type { Research, RunName, Study } from "../lib/types";
+import type { Research, RunName, Study, StudyLine } from "../lib/types";
 import { ResearchChip } from "./Setups";
 
 const ROWS: [RunName, LineSeries["tone"]][] = [["idea", "main"], ["without_filter", "quiet"], ["simple_breakout", "quiet2"], ["coin_flip", "quiet3"]];
@@ -46,11 +46,37 @@ function StudyView({ s, name }: { s: Study; name: string }) {
   );
 }
 
+const SHORT: Record<string, string> = { "XAU-PERP": "Gold", "BTC-PERP": "Bitcoin", "ETH-PERP": "Ether" };
+const column = (x: { symbol: string; cost_symbol: string }) => `${SHORT[x.symbol] ?? x.symbol}${x.cost_symbol === "XAUUSD" ? ", broker costs" : ""}`;
+const TIMES = ["15m", "1h", "4h"];
+
+/** The newest result of every test side by side. An idea that works in only one box is probably luck. */
+function Scoreboard({ d, open, onPick }: { d: Research; open: number | undefined; onPick: (id: number) => void }) {
+  const newest = new Map<string, StudyLine>();
+  for (const x of d.results) { const k = `${x.strategy}|${x.timeframe}|${column(x)}`; if (!newest.has(k)) newest.set(k, x); }
+  const columns = [...new Set(d.data.flatMap((m) => (m.symbol === "XAU-PERP" ? [{ symbol: m.symbol, cost_symbol: "XAUUSD" }, { symbol: m.symbol, cost_symbol: m.symbol }] : [{ symbol: m.symbol, cost_symbol: m.symbol }])).map(column))].filter((c) => [...newest.keys()].some((k) => k.endsWith(`|${c}`)));
+  const cells = [...newest.values()];
+  const passed = cells.filter((x) => x.verdict === "PASSED").length;
+  return (
+    <Panel title="All tests side by side" help="scoreboard" flush>
+      <div className="table-wrap"><table className="board">
+        <thead><tr><th>Idea</th>{columns.map((c) => <th key={c} className="right">{c}</th>)}</tr></thead>
+        <tbody>{d.strategies.flatMap((s) => TIMES.map((t) => <tr key={s.id + t}><td>{s.name}, {t}</td>{columns.map((c) => {
+          const x = newest.get(`${s.id}|${t}|${c}`);
+          return <td key={c} className="right">{x ? <button className="board-cell" aria-pressed={x.id === open} aria-label={`${s.name}, ${t}, ${c}: ${r(x.mean_r)}, ${x.trades} trades. ${VERDICT[x.verdict]?.[0] ?? ""}`} onClick={() => onPick(x.id)}><span className={`num ${x.verdict === "PASSED" ? "pass" : ""}`}>{r(x.mean_r)}</span><span className="tiny faint">{x.trades} trades</span></button> : <span className="faint">–</span>}</td>;
+        })}</tr>))}</tbody>
+      </table></div>
+      <p className="small muted board-note">{passed ? `${passed} of ${cells.length} passed.` : `None of these ${cells.length} passed.`} The number is the average result per trade after costs, on data the idea had not seen.</p>
+    </Panel>
+  );
+}
+
 function Controls({ d }: { d: Research }) {
   const { send, busy } = useCommand();
   const [f, setF] = useState({ symbol: "XAU-PERP", strategy: d.strategies[0]?.id ?? "", timeframe: "1h", costs: "broker" });
   const gold = f.symbol === "XAU-PERP";
   const cost_symbol = gold && f.costs === "broker" ? "XAUUSD" : f.symbol;
+  const any = d.data.some((x) => x.bars > 0);
   const ready = d.data.find((x) => x.symbol === f.symbol && x.bars > 0);
   const run = (e: SubmitEvent) => { e.preventDefault(); void send("RUN_STUDY", { symbol: f.symbol, strategy: f.strategy, timeframe: f.timeframe, cost_symbol }); };
   const pick = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
@@ -61,6 +87,7 @@ function Controls({ d }: { d: Research }) {
         <Field label="Market"><select value={f.symbol} onChange={pick("symbol")}>{d.data.map((x) => <option key={x.symbol} value={x.symbol}>{x.name}</option>)}</select></Field><Field label="Candles"><select value={f.timeframe} onChange={pick("timeframe")}><option value="15m">15 minutes</option><option value="1h">1 hour</option><option value="4h">4 hours</option></select></Field>
         {gold && <Field label="Whose costs?"><select value={f.costs} onChange={pick("costs")}><option value="broker">A gold broker (estimate)</option><option value="exchange">The futures exchange</option></select></Field>}
         <button className="btn solid" disabled={busy || d.job.running || !ready}><FlaskConical size={16} />{d.job.running ? "Working" : "Run the test"}</button>
+        {any && <button type="button" className="btn" disabled={busy || d.job.running} onClick={() => void send("RUN_ALL_STUDIES")}><ListChecks size={16} />Run every test</button>}
         {!ready && <p className="small muted">Download this market's history first.</p>}
       </form>
     </Panel>
@@ -71,19 +98,20 @@ export function ResearchScreen() {
   const { data: d } = useResearch();
   const { send, busy } = useCommand();
   const [picked, pick] = useState<number | null>(null);
+  const line = d?.results.find((x) => x.id === picked) ?? d?.results[0];
+  const { data: s } = useStudy(line?.id);
   if (!d) return <div className="page"><header><h1>Research</h1></header><Skeleton height={400} /></div>;
-  const s = d.results.find((x) => x.id === picked) ?? d.results[0];
   const name = (id: string) => d.strategies.find((x) => x.id === id)?.name ?? id;
   return (
     <div className="page">
       <header><h1>Research</h1></header>
       {(d.job.running || d.job.error) && <div role="status"><Note tone={d.job.error ? "bad" : ""}>{d.job.error || d.job.text}</Note></div>}
       <div className="cols main-side">
-        <div>{s ? <StudyView key={s.id} s={s} name={name(s.strategy)} /> : <Panel title="No tests yet"><Empty>Does an idea still work once costs are paid? Download the history, then run a test. It takes under a minute.</Empty></Panel>}</div>
+        <div className="stack">{d.results.length > 1 && <Scoreboard d={d} open={line?.id} onPick={pick} />}{line ? (s ? <StudyView s={s} name={`${name(s.strategy)}, ${column(s)}`} /> : <Skeleton height={400} />) : <Panel title="No tests yet"><Empty>Does an idea still work once costs are paid? Download the history, then run a test. It takes under a minute.</Empty></Panel>}</div>
         <div className="stack">
           <Controls d={d} />
           <Panel title="Price history" help="data" flush><ul className="list">{d.data.map((x) => <li key={x.symbol} className="row"><div className="grow"><div>{x.name}</div><div className="tiny faint">{x.bars ? `${x.bars.toLocaleString("en-US")} candles, ${atDay(x.first_ts)} to ${atDay(x.last_ts)}` : "Not downloaded"}</div></div><button className="btn sm" disabled={busy || d.job.running} onClick={() => void send("DOWNLOAD_HISTORY", { symbol: x.symbol })}><DownloadCloud size={14} />{x.bars ? "Update" : "Download"}</button></li>)}</ul></Panel>
-          {d.results.length > 1 && <Panel title="Earlier tests" flush>{d.results.map((x) => <button key={x.id} className="setup-row" aria-pressed={x.id === s?.id} onClick={() => pick(x.id)}><span>{name(x.strategy)}, {x.timeframe}</span><ResearchChip verdict={x.verdict} /><span className="tiny faint">{x.symbol === x.cost_symbol ? "exchange costs" : "broker costs"}, {atShort(x.ts)}</span></button>)}</Panel>}
+          {d.results.length > 1 && <Panel title="Latest tests" flush>{d.results.slice(0, 8).map((x) => <button key={x.id} className="setup-row" aria-pressed={x.id === line?.id} onClick={() => pick(x.id)}><span>{name(x.strategy)}, {x.timeframe}</span><ResearchChip verdict={x.verdict} /><span className="tiny faint">{column(x)}, {atShort(x.ts)}</span></button>)}</Panel>}
         </div>
       </div>
     </div>

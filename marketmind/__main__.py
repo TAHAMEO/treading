@@ -66,6 +66,9 @@ def main() -> None:
 
     import uvicorn
 
+    # Research runs beside the live prices. Taking turns more often keeps the screen quick while it works.
+    sys.setswitchinterval(0.0005)
+
     from marketmind.api.server import create_app
     from marketmind.core.logs import setup_logging
     from marketmind.engine.app import Engine

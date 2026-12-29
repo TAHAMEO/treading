@@ -134,6 +134,7 @@ class Commands:
             "DELETE_ALERT": (ItemId, self._delete_alert),
             "DOWNLOAD_HISTORY": (History, self._download),
             "RUN_STUDY": (Study, self._study),
+            "RUN_ALL_STUDIES": (Empty, self._all_studies),
         }
 
     def run(self, command_id: str, kind: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -314,6 +315,10 @@ class Commands:
         if INSTRUMENTS[p.cost_symbol].simulated:
             raise Refused("Practice costs cannot be used in a real test.")
         self.e.start_job(lambda: self.e.run_study(p.symbol, p.strategy, p.timeframe, p.cost_symbol), "Testing the idea")
+        return {}
+
+    def _all_studies(self, _: Empty, __: int) -> dict[str, Any]:
+        self.e.start_job(self.e.run_all_studies, "Preparing the tests")
         return {}
 
 

@@ -105,19 +105,47 @@ def test_password_is_never_stored_by_the_app(client, monkeypatch):
     assert "hunter2" not in dump + logs
 
 
+STUDY = {
+    "strategy": "squeeze_breakout", "timeframe": "1h", "verdict": "NOT_PROVEN", "chance_real": 0.2,
+    "table": {"idea": {"trades": 120, "mean_r": 0.1, "low": -0.1, "high": 0.3, "win_rate": 0.4}},
+    "curves": {"idea": [[1, 0.5]]},
+}  # fmt: skip
+
+
+def test_tests_are_listed_in_short_and_opened_one_at_a_time(client):
+    n = client.engine.db.execute(
+        "INSERT INTO research(ts, symbol, strategy, timeframe, cost_profile, fingerprint, body) VALUES (7,?,?,'1h',?,'f',?)",
+        ("XAU-PERP", "squeeze_breakout", "XAUUSD", json.dumps(STUDY)),
+    ).lastrowid
+    line = client.get("/api/research").json()["results"][0]
+    assert line == {
+        "id": n, "ts": 7, "symbol": "XAU-PERP", "cost_symbol": "XAUUSD", "strategy": "squeeze_breakout", "timeframe": "1h",
+        "verdict": "NOT_PROVEN", "chance_real": 0.2, "trades": 120, "mean_r": 0.1, "low": -0.1, "high": 0.3,
+    }  # fmt: skip
+    full = client.get(f"/api/study/{n}").json()
+    assert full["curves"] == STUDY["curves"] and full["cost_symbol"] == "XAUUSD"
+    assert client.get(f"/api/study/{n + 1}").status_code == 404 and client.get("/api/study/x").status_code == 422
+
+
 async def test_claude_can_only_read(client, monkeypatch):
     monkeypatch.setattr(mcp_server, "_get", lambda path: client.get(path).json())
     server = mcp_server.build()
     tools = await server.list_tools()
-    assert len(tools) == 8
+    assert len(tools) == 9
+    client.engine.db.execute(
+        "INSERT INTO research(ts, symbol, strategy, timeframe, cost_profile, fingerprint, body) VALUES (1,?,?,'1h',?,'f',?)",
+        ("BTC-PERP", "squeeze_breakout", "BTC-PERP", json.dumps(STUDY)),
+    )
     for t in tools:
         assert t.annotations.read_only_hint and not t.annotations.destructive_hint
         needs = {"symbol": "DEMO-GOLD"} if "symbol" in t.input_schema.get("properties", {}) else {}
         if t.name == "get_candles":
             needs["timeframe"] = "15m"
+        if t.name == "get_study":
+            needs["study_id"] = 1
         result = await server.call_tool(t.name, needs)
         text = str(result)
-        assert "mt5_login" not in text and '"error": "MarketMind is not' not in text, t.name
+        assert "curves" not in text and "mt5_login" not in text and '"error": "MarketMind is not' not in text, t.name
     assert "post" not in (SRC / "api/mcp_server.py").read_text().lower()
 
 

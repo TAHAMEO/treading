@@ -15,6 +15,7 @@ from marketmind.features.orderflow import FlowStore
 
 KEEP_BARS = 1500
 A = Availability
+LIVE_CHANNELS = ("quote", "book", "trades")
 MAX_AGE_MS = {
     "quote": 15_000,
     "book": 15_000,
@@ -134,7 +135,7 @@ class MarketState:
         self.book.drop()
 
     def status(self, channel: str, now: int) -> tuple[Availability, str]:
-        """Judged by the age of real data, never by whether a connection is open."""
+        """Judged by the age of real data. An open connection proves nothing, but a lost one counts at once."""
         name = CHANNEL_NAMES[channel]
         if channel not in self.inst.capabilities:
             return A.NOT_SUPPORTED, f"{name} does not exist for {self.inst.name}."
@@ -148,6 +149,8 @@ class MarketState:
                 (A.COLLECTING, f"{name}: waiting for the first data.") if self.connected else (A.NOT_CONNECTED, self.message)
             )
         age = now - last
+        if channel in LIVE_CHANNELS and not self.connected:
+            return A.STALE, f"{name}: the connection was lost. The last update was {age // 1000} seconds ago."
         if age > MAX_AGE_MS[channel]:
             return A.STALE, f"{name}: last update was {age // 1000} seconds ago."
         return A.VERIFIED, f"{name} is live."

@@ -23,7 +23,7 @@
 
 | Screen | क्या मिलता है |
 |---|---|
-| Home | सारे markets, आज price कितना चल सकता है, alerts, position size |
+| Home | सारे markets, आज price कितना चल सकता है और अब तक कितना चल चुका है, alerts, position size |
 | Chart | Candles, lines, structure और Replay (पुराना समय एक-एक candle चलाकर देखो) |
 | Order flow | कौन ख़रीद रहा है, कौन बेच रहा है, बड़े orders कहाँ हैं |
 | Setups | मौका है या नहीं, और 16 safety checks |
@@ -52,8 +52,10 @@ Claude सिर्फ़ पढ़ सकता है। वह trade नह�
 ## 7. Research कैसे करें
 
 1. **Research** में Gold के सामने **Download** दबाओ (करीब आधा मिनट)।
-2. Idea और candles चुनो, फिर **Run the test**।
+2. Idea और candles चुनो, फिर **Run the test**। सब एक साथ देखने के लिए **Run every test** दबाओ (करीब आधा मिनट)।
 3. नतीजा तीन में से एक होता है: **Passed**, **Not proven** या **Too few trades to know**।
+
+**All tests side by side** में हर idea हर market पर दिखता है। जो idea सिर्फ़ एक खाने में अच्छा दिखे और बाकी में नहीं, वह शायद किस्मत है।
 
 "1 R" मतलब एक trade में जितना risk लिया। +0.5 R मतलब risk का आधा कमाया।
 

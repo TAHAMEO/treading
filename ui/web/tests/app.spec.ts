@@ -110,3 +110,50 @@ test("a lost server is announced and live numbers are cleared", async ({ page, c
   await page.evaluate(() => { window.fetch = () => Promise.reject(new TypeError("offline")); });
   await expect(page.getByText("MarketMind is not answering.").first()).toBeVisible();
 });
+
+/** The test server has no real history, so these answers are filled in here. */
+async function withResults(page: Page) {
+  const line = (id: number, symbol: string, cost_symbol: string, timeframe: string, mean_r: number, verdict: string) => ({ id, ts: 1_798_500_000_000 - id, symbol, cost_symbol, strategy: "squeeze_breakout", timeframe, verdict, chance_real: 0.4, trades: 120 + id, mean_r, low: mean_r - 0.2, high: mean_r + 0.2 });
+  const lines = [line(4, "XAU-PERP", "XAUUSD", "1h", 0.34, "PASSED"), line(3, "XAU-PERP", "XAU-PERP", "1h", 0.21, "NOT_PROVEN"), line(2, "BTC-PERP", "BTC-PERP", "1h", -0.12, "NOT_PROVEN"), line(1, "XAU-PERP", "XAUUSD", "1h", 0.99, "NOT_PROVEN")];
+  await page.route("**/api/research", async (route) => {
+    const real = (await (await route.fetch()).json()) as { data: object[] };
+    await route.fulfill({ json: { ...real, data: real.data.map((x) => ({ ...x, bars: 5000, first_ts: 1_700_000_000_000, last_ts: 1_798_500_000_000 })), results: lines, trials: 96 } });
+  });
+  await page.route("**/api/study/*", async (route) => {
+    const x = lines.find((l) => l.id === Number(route.request().url().split("/").at(-1)))!;
+    const row = { trades: x.trades, mean_r: x.mean_r, low: x.low, high: x.high, win_rate: 0.4, profit_factor: 1.1, worst_drop_r: 9, total_r: 20, sharpe: 0.1 };
+    const curve = [[1_790_000_000_000, 0], [1_795_000_000_000, 5], [1_798_000_000_000, 20]];
+    const all = (v: unknown) => ({ idea: v, without_filter: v, simple_breakout: v, coin_flip: v });
+    await route.fulfill({ json: { ...x, costs: "test costs", tests: [{ id: "enough", text: `Test number ${x.id}`, passed: true }], table: all(row), before_costs: row, trials: 96, unseen_from: 1_790_000_000_000, unseen_to: 1_798_000_000_000, curves: all(curve), data: { bars: 5000, first_ts: 1, last_ts: 2, missing: 0, broken: 0, jumps: 0, fingerprint: "abc", usable: true, summary: "Complete." } } });
+  });
+  await page.route("**/api/overview", async (route) => {
+    const real = (await (await route.fetch()).json()) as { instruments: { symbol: string }[] };
+    const forecast = { for_day: 1_798_502_400_000, typical_pct: 1.5, wide_pct: 2.25, scored_days: 478, error: 0.34, naive_error: 0.45, inside_wide: 0.79, better_than_naive: true, so_far_pct: 0.75, bars_seen: 40 };
+    await route.fulfill({ json: { ...real, instruments: real.instruments.map((i) => (i.symbol === "XAU-PERP" ? { ...i, forecast } : i)) } });
+  });
+}
+
+for (const theme of ["dark", "light"]) {
+  test(`test results and today's range in ${theme}`, async ({ page }) => {
+    await withResults(page);
+    const problems = await open(page, "research", { theme, symbol: "XAU-PERP" });
+    const board = page.locator(".board");
+    await expect(board.getByRole("columnheader")).toHaveText(["Idea", "Gold, broker costs", "Gold", "Bitcoin"]);
+    await expect(page.getByText("1 of 3 passed.")).toBeVisible();
+    await expect(board).not.toContainText("0.99");
+    await expect(page.getByText("Test number 4")).toBeVisible();
+    await board.getByRole("button", { name: /1h, Bitcoin/ }).click();
+    await expect(page.getByText("Test number 2")).toBeVisible();
+    const check = async () => (await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(" | ")}`);
+    const fits = async () => { for (const width of [700, 1024, 1440]) { await page.setViewportSize({ width, height: 900 }); expect(await page.evaluate(() => { const m = document.querySelector("main")!; return m.scrollWidth - m.clientWidth; }), `sideways scroll at ${width}`).toBeLessThanOrEqual(0); } };
+    expect(await check()).toEqual([]);
+    await fits();
+    await page.getByRole("button", { name: "Home", exact: true }).click();
+    await expect(page.getByText("50% of a typical full day")).toBeVisible();
+    await expect(page.getByRole("img", { name: /So far today price has travelled 0.75%/ })).toBeVisible();
+    expect(await check()).toEqual([]);
+    await fits();
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    expect(problems).toEqual([]);
+  });
+}

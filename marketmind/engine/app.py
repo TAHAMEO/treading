@@ -19,7 +19,7 @@ import keyring
 from marketmind.core.clock import day_start, now_ms, utc_day
 from marketmind.core.instruments import INSTRUMENTS, Instrument
 from marketmind.core.logs import write_crash_report
-from marketmind.core.types import TIMEFRAMES, Availability, Reading, Setup, Side, to_decimal
+from marketmind.core.types import TIMEFRAMES, Availability, Bar, Reading, Setup, Side, to_decimal
 from marketmind.data import cftc, history, mt5_readonly
 from marketmind.data.demo import DemoFeed
 from marketmind.data.okx import OkxError, OkxFeed, OkxRest
@@ -36,6 +36,7 @@ from marketmind.strategy.signals import STRATEGIES, Params, Signal
 
 log = logging.getLogger("marketmind.engine")
 SETUP_TIMEFRAMES = ("15m", "1h", "4h")
+STUDY_TIMEFRAMES = SETUP_TIMEFRAMES
 ZERO = Decimal(0)
 OFFLINE_GAP_MS = 60_000
 
@@ -58,7 +59,9 @@ class Engine:
         self.checked: dict[int, int] = {}
         self.cot: list[cftc.CotWeek] = []
         self.cot_error = ""
-        self.forecasts: dict[str, forecast.RangeForecast] = {}
+        self.ranges: dict[str, forecast.RangeModel] = {}
+        self._range_now: dict[str, forecast.RangeForecast] = {}
+        self.study_lines: dict[int, dict[str, Any]] = {}
         self.job: dict[str, Any] = {"running": False, "text": "", "error": ""}
         self.notices: deque[dict[str, Any]] = deque(maxlen=100)
         self.heartbeat: dict[str, int] = {}
@@ -261,7 +264,7 @@ class Engine:
         return evaluate(
             GateInput(
                 now=now, inst=state.inst, settings=self.settings, system_errors=self.system_errors(now),
-                quote=state.quote,
+                quote=state.quote if state.connected else None,
                 bars_ok=bars_status is Availability.VERIFIED, bars_note=note,
                 book_ok=state.book.usable, side=setup.side,
                 stop=to_decimal(setup.stop), target=to_decimal(setup.target), expires_ts=setup.expires_ts,
@@ -391,19 +394,24 @@ class Engine:
         await self.refresh_forecast(symbol)
 
     async def refresh_forecast(self, symbol: str) -> None:
-        rows = {b.ts: b for b in history.load(self.market_db, symbol)}
-        rows |= {b.ts: b for b in self.states[symbol].closed_bars("15m")}
-        result = await asyncio.to_thread(forecast.forecast, [rows[t] for t in sorted(rows)])
-        if result:
-            self.forecasts[symbol] = result
+        live = {b.ts: b for b in self.states[symbol].closed_bars("15m")}
+
+        def work() -> forecast.RangeModel | None:
+            rows = {b.ts: b for b in history.load(self.market_db, symbol)} | live
+            return forecast.fit([rows[t] for t in sorted(rows)])
+
+        model = await asyncio.to_thread(work)
+        if model:
+            self.ranges[symbol] = model
+            self._range_now.pop(symbol, None)
 
     async def _forecast_loop(self) -> None:
-        """Once a day, tops up any history the owner has downloaded and works out the new day's range."""
+        """Once a day, tops up any history the owner has downloaded and prepares the new day's range."""
         while True:
             for symbol in (s for s, state in self.states.items() if state.inst.source == "okx"):
                 now = now_ms()
                 due = self.current_forecast(symbol, now) is None and not self.job["running"]
-                if due and history.load(self.market_db, symbol):
+                if due and history.stored(self.market_db, symbol)[0]:
                     try:
                         venue = INSTRUMENTS[symbol].venue_symbol
                         await history.download(OkxRest(self._http()), self.market_db, symbol, venue, now, lambda _: None)
@@ -413,23 +421,67 @@ class Engine:
             await asyncio.sleep(120)
 
     def current_forecast(self, symbol: str, now: int) -> dict[str, Any] | None:
-        f = self.forecasts.get(symbol)
-        return f.to_dict() if f and utc_day(f.for_day) == utc_day(now) else None
+        """Today's range, corrected each time a 15-minute candle closes."""
+        model = self.ranges.get(symbol)
+        if model is None or utc_day(model.for_day) != utc_day(now):
+            return None
+        last = self._range_now.get(symbol)
+        today = [b for b in self.states[symbol].bars.get("15m", [])[-forecast.BARS_PER_DAY - 1 :] if b.closed]
+        today = [b for b in today if b.ts >= model.for_day]
+        if last is None or last.for_day != model.for_day or last.bars_seen != min(len(today), forecast.BARS_PER_DAY - 1):
+            last = self._range_now[symbol] = model.update(today)
+        return last.to_dict()
 
     async def run_study(self, symbol: str, strategy: str, timeframe: str, cost_symbol: str) -> None:
-        bars = history.load(self.market_db, symbol)
-        checked = history.check(bars)
+        bars, checked = await self._checked_history(symbol)
+        await self._study(bars, checked, symbol, strategy, timeframe, cost_symbol)
+
+    async def _checked_history(self, symbol: str) -> tuple[list[Bar], history.DataCheck]:
+        def work() -> tuple[list[Bar], history.DataCheck]:
+            bars = history.load(self.market_db, symbol)
+            return bars, history.check(bars)
+
+        bars, checked = await asyncio.to_thread(work)
         if not checked.usable:
             raise ValueError(checked.summary)
+        return bars, checked
+
+    async def run_all_studies(self) -> None:
+        """Every idea, candle length and market with downloaded history. Tests already done on this exact data are skipped."""
+        okx = [s for s, state in self.states.items() if state.inst.source == "okx"]
+        ready = [s for s in okx if history.stored(self.market_db, s)[0]]
+        if not ready:
+            raise ValueError("Download the history of at least one market first.")
+        plan = [
+            (symbol, costs, strategy, timeframe)
+            for symbol in ready
+            for costs in ((symbol, "XAUUSD") if INSTRUMENTS[symbol].is_gold else (symbol,))
+            for strategy in STRATEGIES
+            for timeframe in STUDY_TIMEFRAMES
+        ]
+        data = {s: await self._checked_history(s) for s in ready}
+        for n, (symbol, costs, strategy, timeframe) in enumerate(plan, 1):
+            bars, checked = data[symbol]
+            done = self.db.execute(
+                "SELECT 1 FROM research WHERE symbol=? AND cost_profile=? AND strategy=? AND timeframe=? AND fingerprint=?",
+                (symbol, costs, strategy, timeframe, checked.fingerprint),
+            ).fetchone()
+            if done is None:
+                name = f"{STRATEGIES[strategy].name}, {timeframe}, {INSTRUMENTS[symbol].name}"
+                self.job["text"] = f"Test {n} of {len(plan)}: {name}"
+                await self._study(bars, checked, symbol, strategy, timeframe, costs)
+
+    def tries(self, leave_out: str = "") -> int:
+        """Versions tried so far. One tried again on newer data is still the same version, so it counts once."""
+        query = "SELECT COUNT(DISTINCT substr(key, instr(key, '|'))) FROM trials WHERE key NOT LIKE ?"
+        return int(self.db.execute(query, (leave_out,)).fetchone()[0])
+
+    async def _study(
+        self, bars: list[Bar], checked: history.DataCheck, symbol: str, strategy: str, timeframe: str, cost_symbol: str
+    ) -> None:
         prefix = f"{checked.fingerprint}|"
         key = f"{prefix}{symbol}|{strategy}|{timeframe}|{cost_symbol}|"
-        past = [
-            r[0]
-            for r in self.db.execute(
-                "SELECT sharpe FROM trials WHERE key NOT LIKE ?",
-                (f"%|{symbol}|{strategy}|{timeframe}|{cost_symbol}|%",),
-            )
-        ]
+        past = self.tries(f"%|{symbol}|{strategy}|{timeframe}|{cost_symbol}|%")
         body = await asyncio.to_thread(
             lambda: backtest.study(
                 history.resample(bars, timeframe), timeframe, strategy, INSTRUMENTS[cost_symbol].costs, past

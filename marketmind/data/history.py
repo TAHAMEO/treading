@@ -71,6 +71,12 @@ def load(db: sqlite3.Connection, symbol: str) -> list[Bar]:
     return [Bar(*r) for r in rows]
 
 
+def stored(db: sqlite3.Connection, symbol: str) -> tuple[int, int | None, int | None]:
+    """How many candles are kept, and the first and last of them."""
+    row = db.execute("SELECT COUNT(*), MIN(ts), MAX(ts) FROM history WHERE symbol = ?", (symbol,)).fetchone()
+    return row[0], row[1], row[2]
+
+
 def store(db: sqlite3.Connection, symbol: str, bars: Sequence[Bar]) -> None:
     db.executemany(
         "INSERT OR REPLACE INTO history VALUES (?,?,?,?,?,?,?)",
@@ -105,14 +111,17 @@ async def download(
 ) -> DataCheck:
     """Fetch what is missing, up to three years back. Safe to stop and repeat."""
     listed = int((await rest.get("/api/v5/public/instruments", instType="SWAP", instId=venue))[0]["listTime"])
-    first = max(listed - listed % STEP, now - now % STEP - MAX_HISTORY_MS)
-    have = {r[0] for r in db.execute("SELECT ts FROM history WHERE symbol = ?", (symbol,))}
+    newest = now - now % STEP
+    first = max(listed - listed % STEP, newest - MAX_HISTORY_MS)
     span = PAGE * STEP
-    cursors = [
-        c
-        for c in range(now - now % STEP + STEP, first, -span)
-        if any(t not in have for t in range(max(c - span, first), min(c, now - now % STEP), STEP))
-    ]
+
+    def missing_pages() -> list[int]:
+        have = {r[0] for r in db.execute("SELECT ts FROM history WHERE symbol = ?", (symbol,))}
+        pages = range(newest + STEP, first, -span)
+        return [c for c in pages if any(t not in have for t in range(max(c - span, first), min(c, newest), STEP))]
+
+    # Reading a hundred thousand candles takes a moment, so it happens beside the live prices, not in their way.
+    cursors = await asyncio.to_thread(missing_pages)
     limit, done = asyncio.Semaphore(6), 0
 
     async def one(cursor: int) -> None:
@@ -125,7 +134,7 @@ async def download(
         progress(f"Downloading: {done * 100 // len(cursors)}%")
 
     await asyncio.gather(*(one(c) for c in cursors))
-    return check(load(db, symbol))
+    return await asyncio.to_thread(lambda: check(load(db, symbol)))
 
 
 async def _page(rest: OkxRest, venue: str, cursor: int) -> list[Bar]:

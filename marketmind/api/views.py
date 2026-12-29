@@ -311,15 +311,32 @@ def research(e: Engine) -> dict[str, Any]:
     data = []
     for symbol, state in e.states.items():
         if state.inst.source == "okx":
-            row = e.market_db.execute("SELECT COUNT(*), MIN(ts), MAX(ts) FROM history WHERE symbol = ?", (symbol,)).fetchone()
-            data.append({"symbol": symbol, "name": state.inst.name, "bars": row[0], "first_ts": row[1], "last_ts": row[2]})
-    results = [
-        {"id": r["id"], "ts": r["ts"], "symbol": r["symbol"], "cost_symbol": r["cost_profile"], **json.loads(r["body"])}
-        for r in e.db.execute("SELECT * FROM research ORDER BY id DESC LIMIT 40")
-    ]
+            bars, first, last = history.stored(e.market_db, symbol)
+            data.append({"symbol": symbol, "name": state.inst.name, "bars": bars, "first_ts": first, "last_ts": last})
+    ids = [r[0] for r in e.db.execute("SELECT id FROM research ORDER BY id DESC LIMIT 60")]
+    results = [_study_line(e, i) for i in ids]
     ideas = [{"id": s.id, "name": s.name, "idea": s.idea, "filter": s.filter_name} for s in STRATEGIES.values()]
-    trials = e.db.execute("SELECT COUNT(*) FROM trials").fetchone()[0]
+    trials = e.tries()
     return page({"data": data, "results": results, "strategies": ideas, "trials": trials, "job": e.job})
+
+
+def _study_line(e: Engine, study_id: int) -> dict[str, Any]:
+    """The outcome of one test in a few numbers. A finished test never changes, so it is read only once."""
+    line = e.study_lines.get(study_id)
+    if line is None:
+        s = study(e, study_id)
+        keys = ("id", "ts", "symbol", "cost_symbol", "strategy", "timeframe", "verdict", "chance_real")
+        idea = {k: s["table"]["idea"][k] for k in ("trades", "mean_r", "low", "high")}
+        line = e.study_lines[study_id] = {**{k: s[k] for k in keys}, **idea}
+    return line
+
+
+def study(e: Engine, study_id: int) -> dict[str, Any]:
+    r = e.db.execute("SELECT * FROM research WHERE id = ?", (study_id,)).fetchone()
+    if r is None:
+        raise LookupError("There is no such test.")
+    body = json.loads(r["body"])
+    return page({"id": r["id"], "ts": r["ts"], "symbol": r["symbol"], "cost_symbol": r["cost_profile"], **body})
 
 
 def large_traders(e: Engine) -> dict[str, Any]:

@@ -19,6 +19,9 @@ REST = "https://www.okx.com"
 SOCKET = "wss://ws.okx.com:443/ws/v5/public"
 BAR_NAMES = {"1m": "1m", "5m": "5m", "15m": "15m", "1h": "1H", "4h": "4H", "1d": "1Dutc"}
 
+FILL_EVERY_MS = 700
+FILL_TRIES = 6
+
 
 class OkxError(RuntimeError):
     pass
@@ -85,6 +88,8 @@ class OkxFeed:
         self.rest = rest
         self.venue = state.inst.venue_symbol
         self.contract = float(state.inst.contract_size)
+        self.waiting: list[tuple[int, Trade]] = []
+        self.fill_tries, self.fill_due = 0, 0
 
     async def run(self) -> None:
         await asyncio.gather(self._socket_loop(), self._bars_loop(), self._slow_loop())
@@ -109,8 +114,9 @@ class OkxFeed:
     async def _socket_once(self) -> None:
         async with websockets.connect(SOCKET, open_timeout=15, max_size=2**23) as ws:
             channels = [{"channel": c, "instId": self.venue} for c in ("books", "trades")]
+            self.waiting, self.fill_tries, self.fill_due = [], 0, 0
             await ws.send(json.dumps({"op": "subscribe", "args": channels}))
-            await self._seed_trades()
+            await self._fill_trades()
             self.state.connected = True
             self.state.message = "Connected."
             while True:
@@ -122,8 +128,11 @@ class OkxFeed:
                 if raw != "pong" and not self.handle(json.loads(raw)):
                     log.info("okx %s: book needs a new snapshot", self.venue)
                     return
+                if self.waiting and now_ms() >= self.fill_due:
+                    await self._fill_trades()
 
-    async def _seed_trades(self) -> None:
+    async def _fill_trades(self) -> None:
+        """Join the exchange's list of recent trades to the live ones. The list runs a moment behind, so this may repeat."""
         rows = await self.rest.get("/api/v5/market/trades", instId=self.venue, limit=500)
         trades = sorted((parse_trade(r, self.contract) for r in rows), key=lambda t: t.id)
         flow = self.state.flow
@@ -131,6 +140,26 @@ class OkxFeed:
             flow.reset()
         for t in trades:
             flow.add(t)
+        self.fill_tries += 1
+        self.fill_due = now_ms() + FILL_EVERY_MS
+        hole = bool(self.waiting) and self.waiting[0][0] != flow.last_id + 1 and self.waiting[0][1].id > flow.last_id
+        if hole and self.fill_tries >= FILL_TRIES:
+            log.warning("okx %s: some trades are missing, so the running delta starts again", self.venue)
+            flow.reset()
+            flow.last_id = self.waiting[0][0] - 1
+        waiting, self.waiting = self.waiting, []
+        for first, t in waiting:
+            self._live_trade(first, t)
+
+    def _live_trade(self, first: int, t: Trade) -> None:
+        """One live message can stand for several numbered trades, `first` to `t.id`. A hole in the numbers must be filled."""
+        flow = self.state.flow
+        if self.waiting or (flow.last_id >= 0 and flow.last_id + 1 != first and flow.last_id < t.id):
+            self.waiting.append((first, t))
+            return
+        if flow.add(t):
+            self.fill_tries = 0
+            self.state.trade_into_bars(t)
 
     def handle(self, message: dict[str, Any]) -> bool:
         """Apply one message. Returns False when the book must be reloaded."""
@@ -143,8 +172,7 @@ class OkxFeed:
         if channel == "trades":
             for row in data:
                 t = parse_trade(row, self.contract)
-                if state.flow.add(t):
-                    state.trade_into_bars(t)
+                self._live_trade(t.id - int(row.get("count", 1)) + 1, t)
             return True
         if channel != "books":
             return True

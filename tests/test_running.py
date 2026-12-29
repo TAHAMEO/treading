@@ -19,7 +19,7 @@ from marketmind.data import history, mt5_readonly, okx
 from marketmind.engine.app import Engine
 from marketmind.engine.commands import Commands
 from marketmind.engine.market import MarketState
-from tests.helpers import START, random_bars
+from tests.helpers import START, STEP, random_bars
 from tests.test_data import FakeTerminal, mt5
 from tests.test_engine import funded, w  # noqa: F401
 
@@ -79,6 +79,9 @@ def test_news_blocks_real_markets_only(w):  # noqa: F811
     w.do("ADD_EVENT", ts=w.now + 10 * 60_000, name="Rate decision")
     assert "Rate decision" in w.do("OPEN_OWN_TRADE", **trade)["error"]
     w.do("DELETE_EVENT", id=1)
+    state.lost_connection("gone")
+    assert "no live price" in w.do("OPEN_OWN_TRADE", **trade)["error"], "a lost connection stops trades at once"
+    state.connected = True
     assert w.do("OPEN_OWN_TRADE", **trade)["ok"]
 
 
@@ -114,6 +117,36 @@ async def test_research_job_from_history_to_saved_result(tmp_path):
     assert e.db.execute("SELECT COUNT(*) FROM trials").fetchone()[0] == 24, "the same test twice is not counted twice"
     assert "offline" in c.run("job-offline", "DOWNLOAD_HISTORY", {"symbol": "XAU-PERP"})["error"]
     assert not c.run("job-demo-1", "RUN_STUDY", {**run, "cost_symbol": "DEMO-GOLD"})["ok"]
+    await e.stop()
+
+
+async def test_every_test_runs_once_and_is_not_repeated(tmp_path, monkeypatch):
+    e = Engine(tmp_path, online=False)
+    c = Commands(e)
+
+    async def finish(name):
+        assert c.run(name, "RUN_ALL_STUDIES", {})["ok"]
+        while e.job["running"]:
+            await asyncio.sleep(0.01)
+        return e.job
+
+    assert "Download the history" in (await finish("all-empty"))["error"]
+    history.store(e.market_db, "XAU-PERP", random_bars(8_000, 3))
+    history.store(e.market_db, "ETH-PERP", random_bars(8_000, 4))
+    assert (await finish("all-first"))["error"] == ""
+    count = "SELECT COUNT(*), COUNT(DISTINCT symbol || cost_profile || strategy || timeframe) FROM research"
+    # 2 ideas and 3 candle lengths, on gold with two kinds of costs and on Ether.
+    assert tuple(e.db.execute(count).fetchone()) == (18, 18)
+    e.db.execute("DELETE FROM research WHERE id = 5")
+    assert (await finish("all-again"))["error"] == ""
+    assert tuple(e.db.execute(count).fetchone()) == (18, 18), "only the missing one was run"
+    history.store(e.market_db, "ETH-PERP", random_bars(8_001, 4)[-1:])
+    await finish("all-newer")
+    assert e.db.execute(count).fetchone()[0] == 24, "new candles mean new tests, for that market only"
+    newest = json.loads(e.db.execute("SELECT body FROM research ORDER BY id DESC").fetchone()[0])
+    versions = {r[0].split("|", 1)[1] for r in e.db.execute("SELECT key FROM trials")}
+    stored = e.db.execute("SELECT COUNT(*) FROM trials").fetchone()[0]
+    assert newest["trials"] == len(versions) == e.tries() < stored, "the same version on newer data is not a new try"
     await e.stop()
 
 
@@ -304,7 +337,7 @@ async def test_the_days_range_is_worked_out_by_itself(tmp_path, monkeypatch):
 
     async def once(_):
         waits.append(1)
-        if e.forecasts or len(waits) > 3:
+        if e.ranges or len(waits) > 3:
             raise asyncio.CancelledError
 
     monkeypatch.setattr(history, "download", top_up)
@@ -313,7 +346,14 @@ async def test_the_days_range_is_worked_out_by_itself(tmp_path, monkeypatch):
         with pytest.raises(asyncio.CancelledError):
             await e._forecast_loop()
     assert asked == ["XAU-PERP"], "only markets with history, and only once a day"
-    assert e.current_forecast("XAU-PERP", now)
+    first = e.current_forecast("XAU-PERP", now)
+    assert first and first["bars_seen"] == 0, "no candle of today is known yet"
+    assert e.current_forecast("XAU-PERP", now + 86_400_000) is None, "yesterday's range is never shown as today's"
+    day = e.ranges["XAU-PERP"].for_day
+    e.states["XAU-PERP"].bars["15m"] = [replace(b, ts=day + n * STEP) for n, b in enumerate(random_bars(5))]
+    e.states["XAU-PERP"].bars["15m"][-1] = replace(e.states["XAU-PERP"].bars["15m"][-1], closed=False)
+    later = e.current_forecast("XAU-PERP", now)
+    assert later["bars_seen"] == 4 and later["so_far_pct"] > 0, "a candle that is still forming does not count"
     await e.stop()
 
 

@@ -13,13 +13,14 @@ from hypothesis import strategies as st
 
 from marketmind.core.instruments import INSTRUMENTS
 from marketmind.core.types import TIMEFRAMES, Availability, Bar, Direction, Reading
-from marketmind.data import cftc, history, mt5_readonly
+from marketmind.data import cftc, history, mt5_readonly, okx
 from marketmind.data.demo import DemoFeed
 from marketmind.data.okx import OkxError, OkxFeed, OkxRest, parse_liquidations
 from marketmind.data.recorder import Recorder
 from marketmind.engine.market import MarketState
 from marketmind.evidence.readings import CATEGORIES, combine
 from marketmind.research import backtest, forecast, stats
+from marketmind.strategy import signals
 from marketmind.strategy.signals import Params, Side, Signal
 from tests.helpers import START, STEP, random_bars
 
@@ -61,6 +62,19 @@ def test_okx_trades_errors_and_reconnect():
     assert state.status("funding", START) == (A.NOT_CONNECTED, "gone")
 
 
+def test_a_lost_connection_shows_at_once():
+    """Bug 18: for 15 seconds after the internet went away, old prices were still marked as live."""
+    f, state = feed()
+    f.handle(book("snapshot", -1, 5, [["3600.5", "5", "0", "1"]], [["3600.6", "5", "0", "1"]]))
+    channels = ("quote", "book", "trades")
+    state.ok_ts |= dict.fromkeys(("quote", "book"), START)
+    assert [state.status(c, START + 100)[0] for c in channels] == [A.VERIFIED] * 3
+    state.lost_connection("gone")
+    for c in channels:
+        status, text = state.status(c, START + 2100)
+        assert status is A.STALE and "connection was lost" in text and "2 seconds" in text
+
+
 async def test_missed_trades_restart_the_running_delta():
     def rows(ids):
         return [{"tradeId": str(i), "px": "3600", "sz": "1", "side": "buy", "ts": str(START + i)} for i in ids]
@@ -73,11 +87,48 @@ async def test_missed_trades_restart_the_running_delta():
     async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as client:
         state = MarketState(INSTRUMENTS["XAU-PERP"])
         f = OkxFeed(state, OkxRest(client))
-        await f._seed_trades()
-        await f._seed_trades()
+        await f._fill_trades()
+        await f._fill_trades()
         assert len(state.flow.trades) == 14, "overlap is joined without repeats"
-        await f._seed_trades()
+        await f._fill_trades()
         assert len(state.flow.trades) == 10 and state.flow.started_ts == START + 40
+
+
+async def test_trades_between_the_list_and_the_live_feed_are_not_lost():
+    """Bug 17: the exchange's list ends a little before the live feed starts. The trades between were lost."""
+    listed = [5, 5, 9]  # the last trade number in the list, at each look
+
+    def row(i, **more):
+        return {"tradeId": str(i), "px": "3600", "sz": "1000", "side": "buy", "ts": str(START + i), **more}
+
+    def answer(_):
+        end = listed.pop(0) if len(listed) > 1 else listed[0]
+        return httpx.Response(200, json={"code": "0", "data": [row(i) for i in range(end, 0, -1)]})
+
+    def live(i, count):
+        f.handle({"arg": {"channel": "trades"}, "data": [row(i, sz=str(1000 * count), count=str(count))]})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as client:
+        state = MarketState(INSTRUMENTS["XAU-PERP"])
+        f = OkxFeed(state, OkxRest(client))
+        total = lambda: sum(m.buy for m in state.flow.minutes)  # noqa: E731
+        await f._fill_trades()
+        live(9, 2)  # stands for trades 8 and 9, so 6 and 7 are missing
+        live(10, 1)
+        assert total() == pytest.approx(5) and len(f.waiting) == 2, "nothing is added out of order"
+        await f._fill_trades()
+        assert total() == pytest.approx(5)
+        await f._fill_trades()
+        assert total() == pytest.approx(10) and state.flow.last_id == 10 and not f.waiting, "each trade counts once"
+        live(10, 1)
+        live(12, 2)
+        assert total() == pytest.approx(12)
+        # When the list never catches up, the count starts again instead of hiding the hole.
+        live(20, 1)
+        for _ in range(okx.FILL_TRIES):
+            assert state.flow.last_id == 12
+            await f._fill_trades()
+        assert total() == pytest.approx(1) and state.flow.last_id == 20 and state.flow.started_ts == START + 20
 
 
 def test_liquidation_sides():
@@ -219,7 +270,7 @@ def test_bigger_candles():
 
 
 async def test_download_fills_only_what_is_missing():
-    db = sqlite3.connect(":memory:")
+    db = sqlite3.connect(":memory:", check_same_thread=False)
     db.executescript(history.SCHEMA)
     now, listed = START + 700 * STEP + 5000, START
     calls = []
@@ -293,19 +344,36 @@ def test_backtest_does_not_see_the_future():
 
 
 def test_a_strategy_with_no_edge_is_not_proven():
-    r = backtest.study(random_bars(9000, 5), "15m", "sweep_reversal", INSTRUMENTS["XAUUSD"].costs, [])
+    r = backtest.study(random_bars(9000, 5), "15m", "sweep_reversal", INSTRUMENTS["XAUUSD"].costs, 0)
     assert r["verdict"] in ("NOT_PROVEN", "TOO_FEW_TRADES")
     assert r["trials"] == len(r["new_trials"]) == 24
     assert all(point[0] >= r["unseen_from"] for curve in r["curves"].values() for point in curve)
 
 
 def test_more_tries_make_luck_look_better():
-    rng = np.random.default_rng(1)
-    r = (rng.normal(0.12, 1, 400)).tolist()
-    few = stats.deflated_sharpe(r, [0.0, 0.05])
-    many = stats.deflated_sharpe(r, list(rng.normal(0, 0.05, 500)))
-    assert few > many
-    assert stats.deflated_sharpe([1.0] * 5, []) is None and stats.sharpe([1.0] * 50) is None
+    x = np.random.default_rng(1).normal(0, 1, 400)
+    r = (0.12 + (x - x.mean()) / x.std(ddof=1)).tolist()  # a Sharpe of exactly 0.12
+    chances = [stats.deflated_sharpe(r, tries) for tries in (1, 2, 24, 500)]
+    assert chances == sorted(chances, reverse=True) and chances[0] > 0.98 and chances[-1] < 0.5
+    assert stats.deflated_sharpe([1.0] * 5, 1) is None and stats.sharpe([1.0] * 50) is None
+
+
+@pytest.mark.parametrize("tries", [24, 400])
+def test_the_best_of_many_worthless_ideas_does_not_pass(tries):
+    """The bar must sit where luck really ends up, and the luckiest of many worthless ideas must stay under it."""
+    rng, trades = np.random.default_rng(3), 150
+    x = rng.standard_t(6, (400, tries, trades))
+    best = (x.mean(axis=2) / x.std(axis=2, ddof=1)).max(axis=1)
+    assert stats.expected_best_sharpe(tries, trades) == pytest.approx(best.mean(), rel=0.04)
+    row = np.arange(400), (x.mean(axis=2) / x.std(axis=2, ddof=1)).argmax(axis=1)
+    fooled = np.mean([stats.deflated_sharpe(r.tolist(), tries) >= 0.95 for r in x[row]])
+    assert fooled <= 0.02
+
+
+def test_poor_ideas_beside_a_good_one_do_not_hide_it():
+    """The bar used to rise with the spread between ideas, so a strong idea was marked down for beating weak ones."""
+    r = np.random.default_rng(4).normal(0.4, 1.4, 180).tolist()
+    assert stats.deflated_sharpe(r, 24) > 0.95
 
 
 def test_bootstrap_range_covers_the_truth():
@@ -317,15 +385,87 @@ def test_bootstrap_range_covers_the_truth():
     assert hits >= 85
 
 
-def test_forecast_needs_history_and_uses_only_the_past():
-    assert forecast.forecast(random_bars(96 * 20)) is None
-    bars = random_bars(96 * 200, 6)
-    f = forecast.forecast(bars)
-    assert f and 0 < f.typical_pct < f.wide_pct
-    days, vol, _ = forecast.daily(bars)
-    changed = vol.copy()
-    changed[100:] = 9.0
-    np.testing.assert_array_equal(forecast._features(vol, 100, days[100]), forecast._features(changed, 100, days[100]))
+def whole_days(days, seed):
+    first = START - START % 86_400_000
+    return [replace(b, ts=first + n * STEP) for n, b in enumerate(random_bars(96 * days, seed))]
+
+
+def test_forecast_needs_enough_history():
+    assert forecast.fit([]) is None and forecast.fit(whole_days(149, 6)) is None
+    model = forecast.fit(whole_days(150, 6))
+    f = model.update([])
+    assert 0 < f.typical_pct < f.wide_pct and f.scored_days == 30 and f.so_far_pct == 0 == f.bars_seen
+
+
+def test_daily_numbers_by_hand():
+    one = [Bar(n * STEP, 100, 101, 100, 100.5, 1) for n in range(96)]
+    one[40] = replace(one[40], high=103.0)
+    days = forecast.daily([*one, *(replace(b, ts=b.ts + 96 * STEP) for b in one[:95])])
+    assert days.start == [0], "a day with a missing candle is left out"
+    variance = (95 * np.log(1.01) ** 2 + np.log(1.03) ** 2) / (4 * np.log(2))
+    assert days.vol[0] == pytest.approx(0.5 * np.log(variance))
+    assert np.exp(days.travelled[0, [0, 39, 40, 95]]) == pytest.approx([0.01, 0.01, 0.03, 0.03])
+    assert np.exp(days.span[0]) == pytest.approx(0.03)
+
+
+def test_past_guesses_never_use_later_days():
+    """Changing everything after a day must leave every earlier guess as it was, before and during the day."""
+    bars = whole_days(200, 6)
+    cut = 96 * 180
+    wild = [*bars[:cut], *(replace(b, high=b.high * 1.2, low=b.low * 0.8) for b in bars[cut:])]
+    a, b = forecast.fit(bars), forecast.fit(wild)
+    before = 180 - forecast.WARMUP
+    np.testing.assert_array_equal(a.guess[: before + 1], b.guess[: before + 1])
+    assert not np.allclose(a.guess[before + 1 :], b.guess[before + 1 :])
+    # The same fit on fewer days gives exactly the guess that was scored for that day.
+    assert forecast.fit(bars[:cut]).guess[-1] == a.guess[before]
+
+
+@pytest.mark.parametrize("seen", [1, 40, 95, 96])
+def test_forecast_learns_during_the_day(seen):
+    bars = whole_days(260, 8)
+    model, today = forecast.fit(bars[: 96 * 259]), bars[96 * 259 :]
+    f = model.update(today[:seen])
+    used = min(seen, 95)
+    reach = max(b.high for b in today[:seen]) - min(b.low for b in today[:seen])
+    assert f.bars_seen == used and f.so_far_pct == pytest.approx(reach / today[0].open * 100)
+    assert f.so_far_pct <= f.typical_pct <= f.wide_pct, "the day cannot end smaller than it already is"
+    if seen >= 40:
+        assert f.error < model.update([]).error
+    # A hole in today's candles could hide a high or a low: the first guess stands.
+    if seen > 2:
+        assert model.update([*today[: seen // 2], *today[seen // 2 + 1 : seen]]) == model.update([])
+    assert model.update(bars[:50]) == model.update([]), "candles of other days are ignored"
+
+
+def test_breakouts_match_a_plain_loop():
+    """The fast versions must find exactly what a candle-by-candle reading of the rule finds."""
+    for seed in range(4):
+        ctx = backtest.make_context(random_bars(3000, seed), "1h")
+        s, v, p = ctx.s, ctx.v, Params()
+        bands, squeezed, channel = [], [], []
+        for i in range(1, len(s)):
+            atr = v.atr[i]
+            if np.isnan(atr) or atr <= 0:
+                continue
+            now, before = v.percent_b[i], v.percent_b[i - 1]
+            side = 1 if now > 1 and before <= 1 else -1 if now < 0 and before >= 0 else 0
+            stop = s.close[i] - side * p.stop_atr * atr
+            if side and i >= 6:
+                bands.append((i, side, stop))
+                quiet = v.bandwidth_rank[i - 5 : i]
+                if not np.isnan(quiet).any() and quiet.min() <= signals.SQUEEZE_RANK:
+                    squeezed.append((i, side, stop))
+            top, bottom = v.donchian_upper[i - 1], v.donchian_lower[i - 1]
+            side = 1 if s.close[i] > top else -1 if s.close[i] < bottom else 0
+            if side:
+                channel.append((i, side, s.close[i] - side * p.stop_atr * atr))
+        for rule, expected in (
+            (signals.band_breakout, bands), (signals.squeeze_breakout, squeezed), (signals.channel_breakout, channel),
+        ):  # fmt: skip
+            found = [(x.index, 1 if x.side is Side.LONG else -1, x.stop) for x in rule(ctx, p)]
+            assert [f[:2] for f in found] == [x[:2] for x in expected] and len(found) > 5
+            np.testing.assert_allclose([f[2] for f in found], [x[2] for x in expected])
 
 
 @given(st.lists(st.tuples(st.sampled_from(CATEGORIES), st.sampled_from(A), st.sampled_from(Direction)), max_size=30))

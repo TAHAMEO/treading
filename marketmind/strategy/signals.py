@@ -43,20 +43,25 @@ SignalFn = Callable[[Context, Params], list[Signal]]
 
 def _band_breakout(ctx: Context, p: Params, need_squeeze: bool) -> list[Signal]:
     s, v = ctx.s, ctx.v
-    out = []
-    for i in range(6, len(s)):
-        b, before, a = v.percent_b[i], v.percent_b[i - 1], v.atr[i]
-        if np.isnan(b) or np.isnan(before) or np.isnan(a) or a <= 0:
+    out: list[Signal] = []
+    if len(s) < 7:
+        return out
+    # Comparisons with an unknown value are false, so unknown bars drop out here.
+    b, before, known = v.percent_b[1:], v.percent_b[:-1], v.atr[1:] > 0
+    up, down = known & (b > 1) & (before <= 1), known & (b < 0) & (before >= 0)
+    for i in (np.flatnonzero(up | down) + 1).tolist():
+        if i < 6:
             continue
+        a = float(v.atr[i])
         if need_squeeze:
             window = v.bandwidth_rank[i - 5 : i]
             if np.isnan(window).any() or not (window <= SQUEEZE_RANK).any():
                 continue
         close = float(s.close[i])
         lead = "After a quiet spell, price" if need_squeeze else "Price"
-        if b > 1 >= before:
+        if up[i - 1]:
             out.append(Signal(i, Side.LONG, close - p.stop_atr * a, p.reward, f"{lead} closed above the upper band."))
-        elif b < 0 <= before:
+        else:
             out.append(Signal(i, Side.SHORT, close + p.stop_atr * a, p.reward, f"{lead} closed below the lower band."))
     return out
 
@@ -105,14 +110,13 @@ def channel_breakout(ctx: Context, p: Params) -> list[Signal]:
     """Yardstick: the plain 20-bar channel breakout."""
     s, v = ctx.s, ctx.v
     out = []
-    for i in range(1, len(s)):
-        a, top, bottom = v.atr[i], v.donchian_upper[i - 1], v.donchian_lower[i - 1]
-        if np.isnan(a) or np.isnan(top) or a <= 0:
-            continue
-        close = float(s.close[i])
-        if close > top:
+    known = v.atr[1:] > 0
+    up, down = known & (s.close[1:] > v.donchian_upper[:-1]), known & (s.close[1:] < v.donchian_lower[:-1])
+    for i in (np.flatnonzero(up | down) + 1).tolist():
+        a, close = float(v.atr[i]), float(s.close[i])
+        if up[i - 1]:
             out.append(Signal(i, Side.LONG, close - p.stop_atr * a, p.reward, "New 20-bar high."))
-        elif close < bottom:
+        else:
             out.append(Signal(i, Side.SHORT, close + p.stop_atr * a, p.reward, "New 20-bar low."))
     return out
 

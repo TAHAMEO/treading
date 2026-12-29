@@ -86,10 +86,14 @@ def build() -> MCPServer:
 
     @server.tool(annotations=READ_ONLY)
     def get_research() -> dict[str, Any]:
-        """Results of tests on real history: verdict, ranges, comparisons and how many ideas were tried."""
-        data = _get("/api/research")
-        for r in data.get("results", []):
-            r.pop("curves", None)
+        """Every test on real history: verdict, trades, average result with its likely range, and tries so far."""
+        return _get("/api/research")
+
+    @server.tool(annotations=READ_ONLY)
+    def get_study(study_id: int) -> dict[str, Any]:
+        """One test in full: simpler rules beside it, result before costs, data used. Ids come from get_research."""
+        data = _get(f"/api/study/{study_id}")
+        data.pop("curves", None)
         return data
 
     @server.tool(annotations=READ_ONLY)
