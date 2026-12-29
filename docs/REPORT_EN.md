@@ -168,7 +168,7 @@ A program puts small deliberate mistakes into the code, one at a time, and sees 
 | Paper trades, moving stop | 475 | 93% | 94% |
 | Trading ideas | 372 | 86% | 87% |
 
-At first the tests missed about four in ten mistakes in the trade zones, so I added tests with answers worked out by hand. They found no wrong number in the app.
+At first the tests missed about a third of the mistakes in the trade zones, so I added tests with answers worked out by hand. They found no wrong number in the app.
 
 ### Faults found in this round
 
