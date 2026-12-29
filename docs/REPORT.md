@@ -75,13 +75,15 @@ R = एक trade में लिया गया risk। +0.10 R मतलब �
 
 एक command (`scripts/check.sh`, Windows पर `check.ps1`) सब कुछ चलाती है: Python tests, style, types, security, passwords की खोज, screens के tests, असली browser में हर screen (dark और light, तीन चौड़ाइयों पर, accessibility के साथ)।
 
-पूरी जाँच लगातार तीन बार साफ़ निकली। हर बार tests का क्रम अलग था:
+पूरी जाँच लगातार पाँच बार साफ़ निकली। हर बार tests का क्रम अलग था:
 
 | समय (UTC, 29 दिसंबर) | Seed | जाँचें | Python tests | Browser tests |
 |---|---|---|---|---|
 | 00:07 | 101 | 18 में से 18 ठीक | 319 | 24 |
 | 00:08 | 202 | 18 में से 18 ठीक | 319 | 24 |
 | 00:09 | 303 | 18 में से 18 ठीक | 319 | 24 |
+| 00:11 | 404 | 18 में से 18 ठीक | 319 | 24 |
+| 00:12 | 505 | 18 में से 18 ठीक | 319 | 24 |
 
 इनके अलावा 24 screen unit tests। Python code का 93% हिस्सा tests से होकर गुज़रता है। Position size, safety gate, ledger, paper trades और order book में 100%।
 
