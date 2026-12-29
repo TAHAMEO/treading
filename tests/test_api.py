@@ -198,6 +198,18 @@ def test_a_fresh_copy_has_every_file():
     assert here == set(known.stdout.split())
 
 
+def test_the_version_is_the_same_everywhere():
+    """Bug 23: the app still called itself 2.0.0 after the package had become 3.0.0."""
+    import tomllib
+
+    from marketmind import __version__
+
+    root = SRC.parent
+    package = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    screens = json.loads((root / "ui/web/package.json").read_text(encoding="utf-8"))["version"]
+    assert __version__ == package == screens
+
+
 def test_a_study_is_only_shown_on_the_market_it_tested(tmp_path):
     e = Engine(tmp_path, online=False)
     rows = [

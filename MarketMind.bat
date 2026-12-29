@@ -26,7 +26,7 @@ $app = Join-Path $home_ 'app'
 $uv = Join-Path $home_ 'uv\uv.exe'
 $exe = Join-Path $app '.venv\Scripts\marketmind.exe'
 $stamp = Join-Path $home_ 'installed.txt'
-$version = '3.0.0 66FB6673BDE5'
+$version = '3.0.0 88DBE5C5E569'
 $env:UV_PYTHON_INSTALL_DIR = Join-Path $home_ 'python'
 $env:UV_CACHE_DIR = Join-Path $home_ 'cache'
 $env:UV_PYTHON_PREFERENCE = 'only-managed'
@@ -76,7 +76,7 @@ try {
         $data = $text.Substring($text.LastIndexOf($mark) + $mark.Length) -replace '[^A-Za-z0-9+/=]', ''
         $zip = Join-Path $home_ 'app.zip'
         [IO.File]::WriteAllBytes($zip, [Convert]::FromBase64String($data))
-        if ((Get-Sha256 $zip) -ne '66FB6673BDE5736922EA15CE04429AEF66DEDD912B23ADBB4275E55E8ED34AF6') { Remove-Item $zip; throw 'This file is damaged. Get a fresh copy.' }
+        if ((Get-Sha256 $zip) -ne '88DBE5C5E569086CA216EBBC9FE90BE8A67F1683C3B8928891B6BD5FAEE434E3') { Remove-Item $zip; throw 'This file is damaged. Get a fresh copy.' }
         # Only program files are replaced. Your records live in the "data" folder next to it.
         foreach ($old in 'marketmind', 'docs') { $p = Join-Path $app $old; if (Test-Path $p) { Remove-Item -Recurse -Force $p } }
         Expand-Zip $zip $app
@@ -156,9 +156,9 @@ k+rGCMMVUmXN3RtouVtEw1MzMnnuRmJ3AIr4YD9eyAlQcFPC9TwFVc7VguD2UpJyrlkcOwYFK5Vx5Tec
 mjoxqeC7CkMpPN+t3A9M6vfTQrSmW6ch0Z67Onf9+qW5+bnTX7ls9Ctz3K0C8BGOXYjry6ud4XgQl96h5EWYPC9CMITD60mnqyw0SNowJ1POH1xnNyyuTqb2
 lmzNmNGwt17DO64N3dK5l5vseLKfnKgp22ojQ9xk97O3b+XiBV6mEWV4rVr35TWK7ZUHSVSaw2ZseIX7wUHn7xvKzG0f7inNASQMTk6cJtjgOpDy1GfOGrFz
 YAshul7QUy6h9e+JkicFvZaCP4flUglUwe6P/TSjdNJJt13j25BMlpT24/71y57NdQReR8ILRvZCBxWR0s4NuoTb90ZKvFoGoZJnn+gqXk4O376c+/zzm5eU
-VdAD6t662G9LNynfmcBx/+6JvXAQIBPK4VDamYdFS3JwRhyILzXbcbvexEHNkUSFoZ6S4Pj/AVBLAwQUAAAACAAAACFc+YpdXmIAAABuAAAAFgAAAG1hcmtl
-dG1pbmQvX19pbml0X18ucHkNyzEKAzEMRNHepxjUxywpAzlAij2DGWyRmBhZaE3OH3e/eF9ETsZX19mtPUCMWTkQeimjfkBrcLrGbQVbtzfonvFaqDSbCz5Y
-dfs9zWgaVxaRlEr57e7TSsETcs9HPiT9AVBLAwQUAAAACAAAACFcD4NJflUGAAAUDgAAFgAAAG1hcmtldG1pbmQvX19tYWluX18ucHmNV1tv2zYUfvevINgX
+VdAD6t662G9LNynfmcBx/+6JvXAQIBPK4VDamYdFS3JwRhyILzXbcbvexEHNkUSFoZ6S4Pj/AVBLAwQUAAAACAAAACFcTYEq+GIAAABuAAAAFgAAAG1hcmtl
+dG1pbmQvX19pbml0X18ucHkNyzEKAzEMRNHepxjUxyykC+QAKfYMZrBFYmJkoTU5f9z94n0RORlfXWe39gAxZuVA6KWM+gGtwekatxVs3d6ge8ZrodJsLvhg
+1e33NKNpXFlEUirlt7tPKwVPyD0f+ZD0B1BLAwQUAAAACAAAACFcD4NJflUGAAAUDgAAFgAAAG1hcmtldG1pbmQvX19tYWluX18ucHmNV1tv2zYUfvevINgX
 CbVpp0kvM6ANXpp2RZvGSIxhQxYIjEzZnCVSJak4XtH/vnNIypc0S+cXixR5rt/5zhGl9Mpx44hbCsKbZkxIzc1KuFqqOYm/3YnTirdzQQqtlCic1OrwfF00
 lNJerzS6Jnletq41Is+JrBsNErhS2nG8Znu9bs8sGm6s6Nbadk922TpZbVe6AC3bVXvbGF0Iawl5RpS2oiC/noxOtu83WzFuaQSfS7XYbsh6q20tbm+NXlth
 gs0Nd8tK3nYGT2G5tXTpXHPf6/XmoiRz7nhe6mouTJKSwc/+5LiHwZIlamdNxV2pTU2yjNC1VMcvaHiPPyMgMMpfSrRlQt1JoxVbCJfQTxenk0+T6fTtZDah
@@ -11324,7 +11324,7 @@ tr6ivRuVRwNKuWp1rUsrAxohxpOPDtGXn/zH46e9/bX9evvzf73BnkCEWbr8OabCbapeSDpDQEXLbNHU
 y//HSuBd+r7pi3zDD//5f9f6928j+XFrEF/uU1Ze1Lkd/AAupsKh4CKOIVnYlqKTd3bTPBdpIx+b0PJsXJDS/F2YXjjmgE+3JCBVJEnTKLgrkue3Af7bHaFp
 FRhWxxwJNg7AnZoG4bMUaPFuJ3Je8nvH/NuA+XpL/xwE+dMP/x9QSwECFAMUAAAACAAAACFcz+5ZUQcAAAAFAAAADwAAAAAAAAAAAAAAgAEAAAAALnB5dGhv
 bi12ZXJzaW9uUEsBAhQDFAAAAAgAAAAhXJJhJ9+aAgAAhQQAAAsAAAAAAAAAAAAAAIABNAAAAExJQ0VOU0VTLm1kUEsBAhQDFAAAAAgAAAAhXFGudSMMEAAA
-sDAAABIAAAAAAAAAAAAAAIAB9wIAAGRvY3MvVVNFUl9HVUlERS5tZFBLAQIUAxQAAAAIAAAAIVz5il1eYgAAAG4AAAAWAAAAAAAAAAAAAACAATMTAABtYXJr
+sDAAABIAAAAAAAAAAAAAAIAB9wIAAGRvY3MvVVNFUl9HVUlERS5tZFBLAQIUAxQAAAAIAAAAIVxNgSr4YgAAAG4AAAAWAAAAAAAAAAAAAACAATMTAABtYXJr
 ZXRtaW5kL19faW5pdF9fLnB5UEsBAhQDFAAAAAgAAAAhXA+DSX5VBgAAFA4AABYAAAAAAAAAAAAAAIAByRMAAG1hcmtldG1pbmQvX19tYWluX18ucHlQSwEC
 FAMUAAAACAAAACFc9ncWjxQAAAASAAAAGgAAAAAAAAAAAAAAgAFSGgAAbWFya2V0bWluZC9hcGkvX19pbml0X18ucHlQSwECFAMUAAAACAAAACFckxSkKaAE
 AADfCgAAHgAAAAAAAAAAAAAAgAGeGgAAbWFya2V0bWluZC9hcGkvY2xhdWRlX3NldHVwLnB5UEsBAhQDFAAAAAgAAAAhXIDyffEwDQAARCQAABwAAAAAAAAA

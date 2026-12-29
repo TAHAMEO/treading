@@ -32,6 +32,7 @@ from marketmind.strategy.signals import (
     STRATEGIES,
     Params,
     any_breakout,
+    channel_breakout,
     range_levels,
     smart_breakout,
     sweep_with_trend,
@@ -66,6 +67,17 @@ def flat_then(*closes, calm=130):
         bars.append(Bar(len(bars) * H4, last, max(last, c) + 0.5, min(last, c) - 0.5, c, 1.0))
         last = c
     return bars
+
+
+def test_the_simple_breakout_rule_is_worked_out_by_hand():
+    """Closes at 101 and 99 only touch the old range. 101.2 and 98.4 leave it."""
+    ctx = backtest.make_context(flat_then(101.0, 100.0, 99.0, 100.0, 101.7, 100.0, 98.4), "4h")
+    p = Params(stop_atr=1.5, reward=2.0)
+    long, short = channel_breakout(ctx, p)
+    assert (long.index, long.side, long.reward, long.reason) == (134, Side.LONG, 2.0, "New 20-bar high.")
+    assert (short.index, short.side, short.reward, short.reason) == (136, Side.SHORT, 2.0, "New 20-bar low.")
+    assert long.stop == pytest.approx(101.7 - 1.5 * ctx.v.atr[134])
+    assert short.stop == pytest.approx(98.4 + 1.5 * ctx.v.atr[136])
 
 
 def test_a_close_outside_the_range_gives_a_signal_in_that_direction():

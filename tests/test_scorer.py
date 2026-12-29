@@ -346,6 +346,44 @@ def walk(n=900, seed=5):
     return to_series(random_bars(n, seed, step=HOUR))
 
 
+OUTSIDE = {
+    "ema_cross": ((4, 4), [[3137.7948, 3104.1128, 3215.0652], [3141.8424, 3106.2356, 3208.565]]),
+    "golden_cross": ((1, 1), [[3146.906, 3107.506, 3207.918], [3111.9255, 3114.744, 3159.8475]]),
+    "price_ema200": ((14, 14), [[3115.9557, 3112.7292, 3171.9137]]),
+    "macd": ((24, 24), [[-7.1393, 0.6992, 0.3958], [-4.1094, -0.9383, 2.3766]]),
+    "adx": ((6, 5), [[28.2618, 19.3274, 37.2529], [9.4658, 29.7208, 21.9527], [38.7707, 19.8396, 33.9041]]),
+    "supertrend": ((12, 13), [[3138.0503, 3099.687, 3216.6235]]),
+    "parabolic": ((23, 23), [[3141.1193, 3096.5059, 3216.5634]]),
+    "ichimoku": ((11, 8), [[3149.85, 3106.675, 3201.625], [3135.7, 3113.2, 3197.9]]),
+    "aroon": ((14, 14), [[5.0, 4.0, 13.0], [25.0, 8.0, 0.0]]),
+    "momentum": ((38, 40), [[-0.7304, 0.371, -0.3291]]),
+    "rsi14": ((9, 18), [[36.5432, 60.9518, 39.9541]]),
+    "rsi2": ((32, 44), [[63.3713, 80.275, 0.6021]]),
+    "stochastic": ((14, 36), [[16.1339, 94.1606, 0.0], [11.1664, 92.7603, 0.0]]),
+    "band_return": ((17, 19), [[3166.1659, 3110.1641, 3227.4974], [3117.7441, 3093.1359, 3209.5526]]),
+    "cci": ((30, 25), [[-135.0454, 176.772, -147.6502]]),
+    "band_break": ((19, 17), [[3166.1659, 3110.1641, 3227.4974], [3117.7441, 3093.1359, 3209.5526]]),
+    "keltner": ((22, 11), [[3149.0128, 3111.2959, 3219.1734], [3126.5768, 3096.9298, 3210.9571]]),
+    "channel20": ((36, 19), [[3154.8, 3113.5, 3224.6], [3114.7, 3095.6, 3210.7]]),
+    "channel55": ((22, 14), [[3158.3, 3133.2, 3224.6], [3114.7, 3093.2, 3189.5]]),
+    "engulfing": ((72, 62), []),
+}  # fmt: skip
+"""Buy and sell signals after candle 300, and every line at candles 500, 700 and 899, worked out by TA-Lib and pandas-ta.
+
+One change by hand: TA-Lib also sees two stochastic buys where both lines are equal, through noise in the 14th digit."""
+
+
+@pytest.mark.parametrize("name", list(ind.INDICATORS))
+def test_an_indicator_gives_the_same_numbers_as_other_peoples_programs(name):
+    s, (counts, values) = walk(), OUTSIDE[name]
+    lines = list(ind.INDICATORS[name].lines(s).values())
+    assert len(lines) == len(values)
+    for line, expected in zip(lines, values, strict=True):
+        assert line[[500, 700, 899]] == pytest.approx(expected, abs=6e-5)
+    found = np.nan_to_num(ind.INDICATORS[name].fn(s))[300:]
+    assert ((found > 0).sum(), (found < 0).sum()) == counts
+
+
 @pytest.mark.parametrize("name", list(ind.INDICATORS))
 def test_an_indicator_never_looks_ahead_and_speaks_both_ways(name):
     s = walk()
