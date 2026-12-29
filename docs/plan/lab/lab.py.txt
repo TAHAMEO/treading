@@ -1,0 +1,138 @@
+import numpy as np, numba as nb
+from datetime import datetime,timezone
+MIN=60000; TF=dict(zip("5m 10m 15m 30m 1h 2h 3h 4h 1d".split(),(5,10,15,30,60,120,180,240,1440)))
+def at(y,m=1): return int(datetime(y,m,1,tzinfo=timezone.utc).timestamp()*1000)
+# (fee bps a side, slippage, spread, holding bps/8h, relative?)
+COST=dict(XAUUSD=(0,.05,.35,.5,0),PAXGUSDT=(0,.05,.35,.5,0),BTCUSDT=(5,.1,.1,1,0),ETHUSDT=(5,.01,.01,1,0),
+ XAGUSD=(0,2e-4,8e-4,.5,1),EURUSD=(0,2e-5,8e-5,.2,1),USDJPY=(0,2e-5,8e-5,.2,1),GBPUSD=(0,2e-5,1e-4,.2,1),AUDUSD=(0,3e-5,1.2e-4,.2,1),
+ WTIUSD=(0,1e-4,5e-4,.5,1),SPXUSD=(0,3e-5,1.2e-4,.5,1),GRXEUR=(0,3e-5,1.2e-4,.5,1))
+def raw(m,a=0,b=1<<60):
+    x=np.load(f"m5/{m}.npy"); return x[(x[:,0]>=a)&(x[:,0]<b)]
+def bars(x,tf):
+    if tf=="5m": return x[:,:6]
+    k=(x[:,0]//(TF[tf]*MIN)).astype(np.int64); e=np.r_[0,np.flatnonzero(np.diff(k))+1]; last=np.r_[e[1:]-1,len(x)-1]
+    return np.column_stack([k[e]*TF[tf]*MIN,x[e,1],np.maximum.reduceat(x[:,2],e),np.minimum.reduceat(x[:,3],e),x[last,4],np.add.reduceat(x[:,5],e)])
+@nb.njit(cache=True)
+def ema(c,n):
+    o=np.full(len(c),np.nan); a=2/(n+1); s=0.
+    for i in range(len(c)):
+        if i<n: s+=c[i]; 
+        if i==n-1: o[i]=s/n
+        elif i>=n: o[i]=o[i-1]+a*(c[i]-o[i-1])
+    return o
+@nb.njit(cache=True)
+def wild(x,n,start=1):
+    o=np.full(len(x),np.nan); s=0.
+    for i in range(start,len(x)):
+        if i<start+n: s+=x[i]
+        if i==start+n-1: o[i]=s/n
+        elif i>=start+n: o[i]=o[i-1]+(x[i]-o[i-1])/n
+    return o
+def sma(c,n):
+    o=np.full(len(c),np.nan); s=np.cumsum(np.r_[0,c]); o[n-1:]=(s[n:]-s[:-n])/n; return o
+def sd(c,n):
+    m=c.mean(); a,b=sma(c-m,n),sma((c-m)**2,n); return np.sqrt(np.maximum(b-a*a,0))
+@nb.njit(cache=True)
+def roll(x,n,mx):
+    o=np.full(len(x),np.nan)
+    d=np.empty(len(x),np.int64); h=0; t=0
+    for i in range(len(x)):
+        while t>h and ((x[d[t-1]]<=x[i]) if mx else (x[d[t-1]]>=x[i])): t-=1
+        d[t]=i; t+=1
+        if d[h]<=i-n: h+=1
+        if i>=n-1: o[i]=x[d[h]]
+    return o
+def prev(x): return np.r_[np.nan,x[:-1]]
+def tr(h,l,c): p=prev(c); t=np.fmax(h-l,np.fmax(abs(h-p),abs(l-p))); return t
+def atr(h,l,c,n=14): return wild(tr(h,l,c),n)
+def rsi(c,n):
+    d=np.diff(c,prepend=c[0]); u=wild(np.maximum(d,0),n); w=wild(np.maximum(-d,0),n); return np.where(u+w>0,100*u/np.where(u+w>0,u+w,1),50.)
+def adx(h,l,c,n=14):
+    up=np.r_[0,np.diff(h)]; dn=np.r_[0,-np.diff(l)]; p=np.where((up>dn)&(up>0),up,0.); m=np.where((dn>up)&(dn>0),dn,0.); a=atr(h,l,c,n)
+    dp,dm=100*wild(p,n)/a,100*wild(m,n)/a; dx=np.nan_to_num(100*abs(dp-dm)/(dp+dm)); return wild(dx,n,n),dp,dm
+@nb.njit(cache=True)
+def supertrend(h,l,c,a,k):
+    n=len(c); d=np.zeros(n); ub=np.inf; lb=-np.inf; t=1.
+    for i in range(1,n):
+        if not a[i]>0: continue
+        m=(h[i]+l[i])/2; u=m+k*a[i]; w=m-k*a[i]
+        ub=u if u<ub or c[i-1]>ub else ub; lb=w if w>lb or c[i-1]<lb else lb
+        if t>0 and c[i]<lb: t=-1.; ub=u
+        elif t<0 and c[i]>ub: t=1.; lb=w
+        d[i]=t
+    return d
+@nb.njit(cache=True)
+def psar(h,l,s=.02,m=.2):
+    n=len(h); d=np.ones(n); t=1; ep=h[0]; p=l[0]; a=s
+    for i in range(1,n):
+        p=p+a*(ep-p)
+        if t>0:
+            p=min(p,l[i-1],l[max(i-2,0)])
+            if l[i]<p: t=-1; p=ep; ep=l[i]; a=s
+            elif h[i]>ep: ep=h[i]; a=min(a+s,m)
+        else:
+            p=max(p,h[i-1],h[max(i-2,0)])
+            if h[i]>p: t=1; p=ep; ep=h[i]; a=s
+            elif l[i]<ep: ep=l[i]; a=min(a+s,m)
+        d[i]=t
+    return d
+def cross(a,b): 
+    s=np.sign(a-b); p=prev(s); return np.where((s>0)&(p<=0),1,np.where((s<0)&(p>=0),-1,0))
+def flip(d): p=prev(d); return np.where((d>0)&(p<0),1,np.where((d<0)&(p>0),-1,0))
+def indicators(b):
+    o,h,l,c=b[:,1],b[:,2],b[:,3],b[:,4]; n=len(c); a=atr(h,l,c); E={k:ema(c,k) for k in (12,20,26,50,200)}; m=E[12]-E[26]; sg=np.full(n,np.nan); sg[25:]=ema(m[25:],9)
+    r=rsi(c,14); r2=rsi(c,2); hh,ll=roll(h,14,True),roll(l,14,False); k=sma(100*(c-ll)/np.where(hh>ll,hh-ll,1),3) if n>20 else c; k=np.where(np.isnan(hh),np.nan,k)
+    kk=100*(c-ll)/np.where(hh>ll,hh-ll,1); kk[:13]=50; k=sma(kk,3); dd=np.full(n,np.nan); dd[2:]=sma(k[2:],3)
+    mid,s=sma(c,20),sd(c,20); up,lo=mid+2*s,mid-2*s; dc=lambda q:(prev(roll(h,q,True)),prev(roll(l,q,False)))
+    ax,dp,dm=adx(h,l,c); tp=(h+l+c)/3; md=sma(tp,20); mad=np.full(n,np.nan)
+    from numpy.lib.stride_tricks import sliding_window_view as W
+    w=W(tp,20); mad[19:]=np.concatenate([abs(w[i:i+50000]-w[i:i+50000].mean(1)[:,None]).mean(1) for i in range(0,len(w),50000)]); cci=(tp-md)/(.015*mad)
+    ten=(roll(h,9,True)+roll(l,9,False))/2; kij=(roll(h,26,True)+roll(l,26,False))/2; sa=np.r_[np.full(26,np.nan),((ten+kij)/2)[:-26]]; sb=np.r_[np.full(26,np.nan),((roll(h,52,True)+roll(l,52,False))/2)[:-26]]
+    ct,cb=np.fmax(sa,sb),np.fmin(sa,sb); st=np.where(c>ct,1,np.where(c<cb,-1,0))*1.; po,pc=prev(o),prev(c)
+    w=W(h,26); au=np.full(n,np.nan); ad=au.copy(); au[25:]=np.concatenate([25-np.argmax(w[i:i+50000,::-1],1) for i in range(0,len(w),50000)]); w=W(l,26); ad[25:]=np.concatenate([25-np.argmin(w[i:i+50000,::-1],1) for i in range(0,len(w),50000)])
+    def brk(u,d): x=np.where(c>u,1,np.where(c<d,-1,0)); return np.where(x!=prev(x),x,0)
+    def back(v,x,y): p=prev(v); return np.where((p<x)&(v>=x),1,np.where((p>y)&(v<=y),-1,0))
+    body=abs(c-o); d20,d120=dc(20),dc(120)
+    return dict(ema_20_50=cross(E[20],E[50]),sma_50_200=cross(sma(c,50),sma(c,200)),price_ema200=cross(c,E[200]),macd=cross(m,sg),rsi14=back(r,30,70),rsi2=np.where((r2<10)&(prev(r2)>=10),1,np.where((r2>90)&(prev(r2)<=90),-1,0)),
+     stoch=np.where((cross(k,dd)>0)&(k<20),1,np.where((cross(k,dd)<0)&(k>80),-1,0)),boll_return=np.where((prev(c)<prev(lo))&(c>=lo),1,np.where((prev(c)>prev(up))&(c<=up),-1,0)),boll_break=brk(up,lo),keltner=brk(E[20]+2*a,E[20]-2*a),
+     donch20=brk(*d20),donch120=brk(*d120),supertrend=flip(supertrend(h,l,c,atr(h,l,c,10),3.)),psar=flip(psar(h,l)),adx_di=np.where(ax>25,cross(dp,dm),0),cci=brk_(cci),roc=cross(c,np.r_[np.full(12,np.nan),c[:-12]]),
+     ichimoku=np.where(st!=prev(st),st,0),aroon=cross(au,ad),engulf=np.where((pc<po)&(c>o)&(c>=po)&(o<=pc)&(body>0),1,np.where((pc>po)&(c<o)&(c<=po)&(o>=pc)&(body>0),-1,0))),a
+def brk_(v): x=np.where(v>100,1,np.where(v<-100,-1,0)); return np.where(x!=prev(x),x,0)
+@nb.njit(cache=True)
+def sim(ts,o,h,l,c,a,sig,stopd,tgt,part,be,trail,hold,xl,xs,fee,slip,spr,hb,rel,cap,indep=False):
+    """stopd: distance to stop per bar. tgt R (0 none). part>0: half off at `part` R, rest stop to entry if be. trail ATR (0 none). hold bars (0 none). xl/xs: close-of-bar exit flags."""
+    n=len(c); out=[]; i=0
+    while i<n-1:
+        d=sig[i]
+        if d==0 or not stopd[i]>0 or not a[i]>0: i+=1; continue
+        q=o[i+1] if rel else 1.; adj=(slip+spr/2)*q; e=o[i+1]+d*adj; stop=c[i]-d*stopd[i]; risk=d*(e-stop)
+        if risk<=0 or (2*adj+(e+stop)*fee/1e4)/risk>cap: i+=1; continue
+        T=e+d*tgt*risk; P=e+d*part*risk; half=0.; got=0.; best=c[i]; j=i+1; x=np.nan; mfe=0.; mae=0.
+        while j<n:
+            if d*(o[j]-stop)<=0: x=o[j]-d*adj; break
+            if (l[j]<=stop) if d>0 else (h[j]>=stop): x=stop-d*adj; break
+            f=(h[j] if d>0 else l[j]); mfe=max(mfe,d*(f-e)/risk); mae=min(mae,d*((l[j] if d>0 else h[j])-e)/risk)
+            if part>0 and half==0 and d*(f-P)>=adj: half=.5; got=.5*part*risk; 
+            if tgt>0 and d*(f-T)>=adj: x=max(T,o[j]-adj) if d>0 else min(T,o[j]+adj); break
+            if half>0 and be: stop=max(stop,e) if d>0 else min(stop,e)
+            best=max(best,c[j]) if d>0 else min(best,c[j])
+            if trail>0: stop=max(stop,best-trail*a[j]) if d>0 else min(stop,best+trail*a[j])
+            if ((xl[j] if d>0 else xs[j]) or (hold>0 and j-i>=hold)) and j+1<n: j+=1; x=o[j]-d*adj; break
+            j+=1
+        if j>=n:
+            if indep: i+=1; continue
+            break
+        pnl=got+(1-half)*d*(x-e)-(e+x)*fee/1e4-e*hb/1e4*(ts[j]-ts[i+1])/28800000.
+        out.append((ts[i+1],pnl/risk,d,mfe,mae,j-i,i)); i=i+1 if indep else j
+    return np.array(out) if out else np.zeros((0,7))
+Z=np.zeros(1,np.bool_)
+def run(b,a,sig,stopd,m,tgt=0.,part=0.,be=False,trail=0.,hold=0,xl=None,xs=None,cap=.25,free=False,indep=False):
+    f=np.zeros(len(b),np.bool_); fee,sl,sp,hb,rel=COST[m]
+    if free: fee=sl=sp=hb=0
+    return sim(b[:,0],b[:,1],b[:,2],b[:,3],b[:,4],a,sig.astype(np.int64),np.broadcast_to(stopd,len(b)).copy(),float(tgt),float(part),be,float(trail),hold,f if xl is None else xl,f if xs is None else xs,float(fee),float(sl),float(sp),float(hb),bool(rel),float(cap),indep)
+def boot(r,q=(.05,.95),n=4000):
+    if len(r)<20: return (np.nan,np.nan)
+    k=(r[:,0]//(30.44*86400000)).astype(int); _,k=np.unique(k,return_inverse=True); s=np.bincount(k,r[:,1]); w=np.bincount(k); g=np.random.default_rng(1).integers(0,len(s),(n,len(s))); return np.quantile(s[g].sum(1)/w[g].sum(1),q)
+def show(name,r):
+    if len(r)<5: print(f"{name:34}{len(r):6}"); return
+    x=r[:,1]; w=x[x>0]; L=x[x<=0]; lo,hi=boot(r); mid=np.median(r[:,0]); print(f"{name:34}{len(x):6} win {np.mean(x>0):4.0%} avg {x.mean():+.3f} [{lo:+.3f},{hi:+.3f}] PF {w.sum()/max(-L.sum(),1e-9):.2f} win {w.mean() if len(w) else 0:+.2f} loss {L.mean() if len(L) else 0:+.2f} long {x[r[:,2]>0].mean() if (r[:,2]>0).any() else 0:+.3f} short {x[r[:,2]<0].mean() if (r[:,2]<0).any() else 0:+.3f} halves {x[r[:,0]<mid].mean():+.2f}/{x[r[:,0]>=mid].mean():+.2f}")

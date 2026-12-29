@@ -1,0 +1,33 @@
+"""every breakout bar as its own example; saves features, result per exit style"""
+from ml import *
+EX=dict(main=dict(part=.5,be=True,tgt=1),half5=dict(part=.5,be=True,trail=3),half3=dict(part=.33,be=True,trail=3),t05=dict(tgt=.5),t1=dict(tgt=1),half1=dict(part=1,be=True,trail=3),trail=dict(trail=3))
+TFS=("30m","1h","2h","3h","4h")
+def table(m,a0,a1):
+    """features for every breakout bar (either side) on every timeframe"""
+    x=raw(m,a0,a1); out=[]
+    for tf in TFS:
+        b=bars(x,tf); o,h,l,c=b[:,1],b[:,2],b[:,3],b[:,4]; a=atr(h,l,c); G=feats(x,b[:,0]+TF[tf]*MIN); f,sl,sp,_,rel=COST[m]
+        vr=np.full(len(c),np.nan); q=a/c; w=np.lib.stride_tricks.sliding_window_view(q,250); vr[249:]=np.concatenate([(w[i:i+20000]<w[i:i+20000,-1:]).mean(1) for i in range(0,len(w),20000)])
+        for N in (20,55,120):
+            hi,lo=prev(roll(h,N,True)),prev(roll(l,N,False)); s=np.where(c>hi,1,np.where(c<lo,-1,0)); s=np.where(a>0,s,0); i=np.flatnonzero(s); i=i[i<len(c)-1]; d=s[i]
+            Q=[]
+            for n in F[:25]: v=G[n][i]; Q.append(v if n.startswith('adx') else v*d)
+            H=(b[i,0]/3600000+TF[tf]/60)%24; Q+=[vr[i],np.where(d>0,c[i]-hi[i],lo[i]-c[i])/a[i],(hi[i]-lo[i])/a[i],d*(c[i]-o[i])/a[i],np.where(d>0,c[i]-l[i],h[i]-c[i])/(h[i]-l[i]+1e-12),((2*sl+sp)*(c[i] if rel else 1)+2*c[i]*f/1e4)/(3*a[i]),np.sin(H/24*6.283),np.cos(H/24*6.283),(b[i,0]//86400000+3)%7,d*(c[i]-c[np.maximum(i-5,0)])/a[i],np.full(len(i),N),np.full(len(i),TF[tf])]
+            Q+=[np.sum([d*G[f"dist_{t}"][i]>0 for t in ("30m","1h","2h","4h","1d")],0)]
+            out.append((tf,N,b,a,i,d,np.column_stack(Q)))
+    return out
+def job(m,a0=0,a1=None):
+    X=[];Y=[]
+    for tf,N,b,a,i,d,Q in table(m,a0,a1 or END(m)):
+        s=np.zeros(len(b),int); s[i]=d; Z=np.full((len(b),len(EX)+1),np.nan)
+        for e,kw in enumerate(EX.values()):
+            r=run(b,a,s,3*a,m,indep=True,**kw)
+            if len(r): k=r[:,6].astype(int); Z[k,e]=r[:,1]; 
+            if e in(0,6) and len(r): Z[k,-1]=np.fmax(np.nan_to_num(Z[k,-1]),r[:,0]+r[:,5]*TF[tf]*MIN)
+        X.append(Q); Y.append(np.column_stack([b[i,0]+TF[tf]*MIN,d,Z[i,-1],np.full(len(i),TF[tf]),np.full(len(i),N),i,Z[i,:-1]]))
+    return np.concatenate(X),np.concatenate(Y),m
+if __name__=="__main__":
+    M=[p.stem for p in Path('m5').glob('*.npy') if p.stem in COST and p.stem!='PAXGUSDT']
+    with ProcessPoolExecutor(3) as p: D=list(p.map(job,M))
+    np.savez('ev.npz',X=np.concatenate([d[0] for d in D]).astype(np.float32),Y=np.concatenate([d[1] for d in D]),m=np.concatenate([[d[2]]*len(d[0]) for d in D]))
+    print(M,sum(len(d[0]) for d in D))

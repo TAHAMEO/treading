@@ -1,0 +1,17 @@
+"""sensitivity: the scorer learns again each January, only from trades already finished"""
+from lock import *
+if __name__=="__main__":
+    with ProcessPoolExecutor(4) as p: D=list(p.map(job,TRAIN,[0]*len(TRAIN),[1<<60]*len(TRAIN))); C=dict(p.map(cand,("XAUUSD",)+CRY))
+    X=np.concatenate([d[0] for d in D])[:,SC]; X=np.where(np.isfinite(X),np.clip(X,-50,2000),np.nan); Y=np.concatenate([d[1] for d in D]); m=np.concatenate([[d[2]]*len(d[0]) for d in D]); W=weights(Y,m)
+    np.savez('full.npz',X=X,Y=Y,m=m); M={}
+    for y in range(2019,2027): t=np.isfinite(Y[:,7])&(Y[:,2]<at(y)); M[y]=fit(X[t],Y[t,7]>0,W[t])
+    for nm in("main","trail","half5"):
+        A=[]
+        for k in C:
+            Q=[]
+            for tf,b,a,i,d,q in C[k]:
+                q=np.where(np.isfinite(q),np.clip(q,-50,2000),np.nan); t=b[i,0]+TF[tf]*MIN; p_=np.zeros(len(i))
+                for y in M: z=(t>=at(y))&(t<at(y+1)); p_[z]=M[y].predict_proba(q[z])[:,1] if z.any() else 0
+                z=(p_>=.62)&(t>=S0(k)); s=np.zeros(len(b),int); s[i[z]]=d[z]; r=run(b,a,s,3*a,k,**EX[nm]); Q.append(np.column_stack([r,np.full(len(r),TF[tf]),r[:,0]+r[:,5]*TF[tf]*MIN]))
+            A.append(onepm(Q))
+        r=np.concatenate(A); show(nm+" relearned yearly",r); print("    95%",boot(r,(.025,.975)).round(3)); show("   gold",A[0]); show("   crypto",np.concatenate(A[1:]))

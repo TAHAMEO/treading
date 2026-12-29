@@ -1,0 +1,39 @@
+from ev import *
+from sklearn.linear_model import LogisticRegression; from sklearn.pipeline import make_pipeline; from sklearn.preprocessing import StandardScaler; from sklearn.impute import SimpleImputer
+from sklearn.metrics import roc_auc_score
+def fit(X,y,w,C=.01): 
+    k=make_pipeline(SimpleImputer(),StandardScaler(),LogisticRegression(C=C,max_iter=400)); k.fit(X,y,logisticregression__sample_weight=w); return k
+def load():
+    d=np.load('ev.npz'); X=np.where(np.isfinite(d['X']),np.clip(d['X'],-50,2000),np.nan); return X,d['Y'],d['m']
+def weights(Y,m):
+    # neighbouring breakout bars are nearly the same trade: weight by 1/(size of its run), equal total per market
+    w=np.ones(len(Y)); 
+    for q in set(m): z=m==q; w[z]=1/z.sum()
+    for t in set(Y[:,3]): z=Y[:,3]==t; w[z]*=1/z.sum()*len(Y)
+    return w/w.mean()
+def walk(X,Y,m,cols=None,years=range(2012,2022),y=None):
+    y=Y[:,6]>0 if y is None else y; X=X if cols is None else X[:,cols]; ok=np.isfinite(Y[:,6]); P=np.full(len(Y),np.nan); w=weights(Y,m)
+    for yr in years:
+        tr=ok&(Y[:,2]<at(yr)); te=(Y[:,0]>=at(yr))&(Y[:,0]<at(yr+1))
+        if te.sum()<50 or tr.sum()<2000: continue
+        P[te]=fit(X[tr],y[tr],w[tr]).predict_proba(X[te])[:,1]
+    return P
+def trade(P,Y,m,mk,tf,N,thr,b,a,**kw):
+    z=(m==mk)&(Y[:,3]==TF[tf])&(Y[:,4]==N)&(P>=thr); s=np.zeros(len(b),int); s[Y[z,5].astype(int)]=Y[z,1]; return run(b,a,s,3*a,mk,**kw)
+if __name__=="__main__":
+    X,Y,m=load(); P=walk(X,Y,m); ok=np.isfinite(P)&np.isfinite(Y[:,6]); print("AUC",round(float(roc_auc_score(Y[ok,6]>0,P[ok])),3),{q:round(float(roc_auc_score(Y[z,6]>0,P[z])),3) for q in sorted(set(m)) if (z:=ok&(m==q)).sum()>500})
+    for lo,hi in zip((0,.45,.5,.55,.6,.65,.7,.75),(.45,.5,.55,.6,.65,.7,.75,1)):
+        z=ok&(P>=lo)&(P<hi); 
+        if z.sum()>100: print(f"said {lo:.2f}-{hi:.2f}: n {z.sum():6} really won {np.mean(Y[z,6]>0):.1%} avg {Y[z,6].mean():+.3f} | gold {np.mean(Y[z&(m=='XAUUSD'),6]>0):.1%} {Y[z&(m=='XAUUSD'),6].mean():+.3f} n{(z&(m=='XAUUSD')).sum()}")
+    np.save('P.npy',P); B={}
+    for tf in TFS:
+        for N in (20,55,120):
+            line=f"{tf:4}N{N:<4}"
+            for thr in (0,.6,.65,.7):
+                A=[]
+                for mk in sorted(set(m)):
+                    if (mk,tf) not in B: b=bars(raw(mk,0,END(mk)),tf); B[mk,tf]=(b,atr(b[:,2],b[:,3],b[:,4]))
+                    r=trade(np.where(np.isfinite(P),P,-1),Y,m,mk,tf,N,thr,*B[mk,tf],**EX['main']); A.append((mk,r))
+                G=[r for k,r in A if k=='XAUUSD'][0]; C=np.concatenate([r for k,r in A if k in CRY]); O=np.concatenate([r for k,r in A if k not in CRY and k!='XAUUSD'])
+                line+=f" | {thr:.2f} "+" ".join(f"{np.mean(q[:,1]>0):.0%}{q[:,1].mean():+.2f}({len(q)})" if len(q)>5 else "-" for q in (G,O,C))
+            print(line)

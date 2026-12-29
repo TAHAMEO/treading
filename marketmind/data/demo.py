@@ -50,7 +50,7 @@ class DemoFeed:
         for name, step in TIMEFRAMES.items():
             groups = times // step
             starts = np.flatnonzero(np.concatenate(([True], groups[1:] != groups[:-1])))
-            starts = starts[-1000:]
+            starts = starts[-(6000 if name == "30m" else 1000) :]
             ends = np.append(starts[1:], n)
             bars = [
                 Bar(

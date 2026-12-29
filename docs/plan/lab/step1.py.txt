@@ -1,0 +1,11 @@
+from lab import *
+x=raw("XAUUSD",0,at(2019)); print("gold search part",len(x))
+for m,x in (("XAUUSD",x),("BTCUSDT",raw("BTCUSDT",0,at(2022)))):
+    b=bars(x,"4h"); a=atr(b[:,2],b[:,3],b[:,4]); hi,lo=prev(roll(b[:,2],120,True)),prev(roll(b[:,3],120,False)); s=np.where(b[:,4]>hi,1,np.where(b[:,4]<lo,-1,0))
+    print("\n==",m,"trend follow 4h"); r=run(b,a,s,3*a,m,trail=3); show("moving stop (as now)",r)
+    lose=r[r[:,1]<=0]; print("losers that were ahead by .25/.5/1/1.5 R first:",[f"{np.mean(lose[:,3]>=q):.0%}" for q in (.25,.5,1,1.5)],"losers",len(lose))
+    for t in (.33,.5,.75,1,1.5,2,3): show(f"fixed target {t} R",run(b,a,s,3*a,m,tgt=t))
+    for p in (.5,.75,1): show(f"half off at {p} R, rest trails",run(b,a,s,3*a,m,part=p,trail=3)); show(f"  and stop to entry",run(b,a,s,3*a,m,part=p,be=True,trail=3))
+    print("cost as share of a 2 ATR stop:",end=" ")
+    for t in TF:
+        q=bars(x,t); A=atr(q[:,2],q[:,3],q[:,4]); f,sl,sp,hb,_=COST[m]; print(t,f"{np.nanmedian((2*sl+sp+2*q[:,4]*f/1e4)/(2*A)):.0%}",end="  ")

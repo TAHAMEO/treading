@@ -24,7 +24,8 @@ from marketmind.engine.commands import Commands
 from marketmind.ledger.ledger import LedgerName
 
 WEB = Path(__file__).resolve().parent.parent / "web"
-Timeframe = Literal["1m", "5m", "15m", "1h", "4h", "1d"]
+RiskShare = Annotated[Decimal, Query(gt=0, le=2, allow_inf_nan=False)]
+Timeframe = Literal["1m", "5m", "10m", "15m", "30m", "1h", "2h", "3h", "4h", "1d"]
 SymbolParam = Annotated[str, PathParam(pattern="^(" + "|".join(INSTRUMENTS) + ")$")]
 SymbolQuery = Annotated[str, Query(pattern="^(" + "|".join(INSTRUMENTS) + ")$")]
 Amount = Annotated[Decimal, Query(gt=0, le=Decimal("1e12"), allow_inf_nan=False)]
@@ -91,6 +92,18 @@ def create_app(engine: Engine) -> FastAPI:
     async def plan(symbol: SymbolParam, timeframe: Timeframe) -> dict[str, Any]:
         return views.plan(engine, symbol, timeframe)
 
+    @app.get("/api/indicators/{symbol}/{timeframe}")
+    async def indicators(symbol: SymbolParam, timeframe: Timeframe) -> dict[str, Any]:
+        return views.indicators(engine, symbol, timeframe)
+
+    @app.get("/api/frames/{symbol}")
+    async def frames(symbol: SymbolParam) -> dict[str, Any]:
+        return views.frames(engine, symbol)
+
+    @app.get("/api/expect/{idea}")
+    async def expect(idea: Literal["smart_breakout", "trend_follow"], risk_pct: RiskShare) -> dict[str, Any]:
+        return await asyncio.to_thread(views.expect, idea, risk_pct)
+
     @app.get("/api/flow/{symbol}/{timeframe}")
     async def flow(symbol: SymbolParam, timeframe: Literal["1m", "5m", "15m"]) -> dict[str, Any]:
         return views.flow(engine, symbol, timeframe)
@@ -145,7 +158,7 @@ def create_app(engine: Engine) -> FastAPI:
     @app.get("/api/calculator")
     async def calculator(
         symbol: SymbolQuery, equity: Amount, entry: Amount, stop: Amount,
-        risk_pct: Annotated[Decimal, Query(gt=0, le=2, allow_inf_nan=False)],
+        risk_pct: RiskShare,
     ) -> dict[str, Any]:  # fmt: skip
         return views.calculator(engine, symbol, equity, risk_pct, entry, stop)
 

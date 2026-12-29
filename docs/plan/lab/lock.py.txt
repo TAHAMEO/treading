@@ -1,0 +1,37 @@
+from wf import *; import json,pickle,sys
+SC=[25,26,27,28,29,30,34,35,36,37]; NAMES=[F[i] for i in SC]; print(NAMES)
+MK=[k for k in COST if k!='PAXGUSDT' and Path(f'm5/{k}.npy').exists()]; TRAIN=[k for k in MK if k not in("SPXUSD","GRXEUR")]
+S0=lambda k: at(2022) if k in CRY else at(2019)
+def cand(k): 
+    a0=S0(k)-420*86400000; out=[]
+    for tf,N,b,a,i,d,Q in table(k,a0,1<<60):
+        if N==55 and tf!="30m": out.append((tf,b,a,i,d,Q[:,SC]))
+    return k,out
+def onepm(A):
+    A=np.concatenate(A); A=A[np.argsort(A[:,0],kind='stable')]; o=[];fr=0
+    for r in A:
+        if r[0]>=fr: o.append(r); fr=r[8]
+    return np.array(o)
+def rule(C,mod,thr,kw):
+    R={}
+    for k,cs in C.items():
+        A=[]
+        for tf,b,a,i,d,Q in cs:
+            p=mod.predict_proba(np.where(np.isfinite(Q),np.clip(Q,-50,2000),np.nan))[:,1] if thr>0 else np.ones(len(Q)); z=(p>=thr)&(b[i,0]+TF[tf]*MIN>=S0(k)); s=np.zeros(len(b),int); s[i[z]]=d[z]
+            r=run(b,a,s,3*a,k,**kw)
+            if len(r): A.append(np.column_stack([r,np.full(len(r),TF[tf]),r[:,0]+r[:,5]*TF[tf]*MIN]))
+        R[k]=onepm(A) if A else np.zeros((0,9))
+    return R
+if __name__=="__main__":
+    X,Y,m=load(); ok=np.isfinite(Y[:,7])&np.isin(m,TRAIN); mod=fit(X[ok][:,SC],Y[ok,7]>0,weights(Y,m)[ok]); pickle.dump(mod,open('model_search.pkl','wb')); print("trained on",ok.sum(),"coef",dict(zip(NAMES,mod[-1].coef_[0].round(3))))
+    with ProcessPoolExecutor(4) as p: C=dict(p.map(cand,MK))
+    res={}
+    for nm,kw in (("A",EX['main']),("B",EX['trail'])):
+        R=rule(C,mod,.62,kw); U=rule(C,mod,0,kw); H=rule(C,mod,.64,kw); res[nm]={k:v.tolist() for k,v in R.items()}
+        G=dict(MAIN=("XAUUSD",)+CRY,gold=("XAUUSD",),crypto=CRY,seven_others=[k for k in TRAIN if k not in CRY and k!="XAUUSD"],sp_dax=[k for k in MK if k not in TRAIN])
+        print("\nRULE",nm)
+        for g,ks in G.items():
+            r=np.concatenate([R[k] for k in ks]); show(g,r); print("      95% range",[round(float(q),3) for q in boot(r,(.025,.975))]); show("   no scorer",np.concatenate([U[k] for k in ks])); show("   score>=.64",np.concatenate([H[k] for k in ks]))
+        for k in ("XAUUSD",)+CRY:
+            r=R[k]; print(k,"by year"," ".join(f"{y}:{len(q)}/{np.mean(q[:,1]>0):.0%}/{q[:,1].mean():+.2f}" for y in range(2019,2027) if len(q:=r[(r[:,0]>=at(y))&(r[:,0]<at(y+1))])))
+    json.dump(res,open('locked.json','w'))

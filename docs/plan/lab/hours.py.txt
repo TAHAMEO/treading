@@ -1,0 +1,6 @@
+from lab import *
+x=raw("XAUUSD",0,at(2019)); b=bars(x,"1h"); r=np.log(b[:,4]/b[:,1])*1e4; hr=(b[:,0]//3600000%24).astype(int); half=b[:,0]<at(2014)
+print("gold 1h open-to-close, bp, by UTC hour (t), first/second half"); 
+for q in range(24):
+    k=hr==q
+    if k.sum()>200: print(q,f"{r[k].mean():+.2f} (t {r[k].mean()/r[k].std()*k.sum()**.5:+.1f}) {r[k&half].mean():+.2f}/{r[k&~half].mean():+.2f}",end="; ")

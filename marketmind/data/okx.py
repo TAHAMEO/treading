@@ -17,13 +17,15 @@ from marketmind.engine.market import MarketState
 log = logging.getLogger("marketmind.okx")
 REST = "https://www.okx.com"
 SOCKET = "wss://ws.okx.com:443/ws/v5/public"
-BAR_NAMES = {"1m": "1m", "5m": "5m", "15m": "15m", "1h": "1H", "4h": "4H", "1d": "1Dutc"}
+BAR_NAMES = {"1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "1H", "2h": "2H", "4h": "4H", "1d": "1Dutc"}
 
 QUIET_SECONDS = 3
 """These markets change many times a second, so three silent seconds already deserve a question, answered in three more."""
 MAX_WAIT = 3.0
 FIRST_BARS = 300
 ALL_BARS = 900
+MORE = {"1h": 1500, "30m": 5000}
+"""Longer pasts: 3-hour candles are built from 1-hour ones, and the scorer looks at 30-minute ones."""
 FILL_EVERY_MS = 700
 FILL_TRIES = 6
 
@@ -202,12 +204,13 @@ class OkxFeed:
 
     # --- candles and slower data -------------------------------------------------------------------
     async def _bars_loop(self) -> None:
-        due = dict.fromkeys(TIMEFRAMES, 0)
+        due = dict.fromkeys(BAR_NAMES, 0)
         # All charts are ready after one round trip. Their older part follows.
-        await asyncio.gather(*(self._first_bars(name) for name in TIMEFRAMES))
+        await asyncio.gather(*(self._first_bars(name) for name in BAR_NAMES))
         while True:
             now = now_ms()
-            for name, step in TIMEFRAMES.items():
+            for name in BAR_NAMES:
+                step = TIMEFRAMES[name]
                 if now < due[name]:
                     continue
                 try:
@@ -221,11 +224,12 @@ class OkxFeed:
 
     def _missing(self, timeframe: str, now: int) -> int:
         closed = self.state.closed_bars(timeframe)
-        if len(closed) < ALL_BARS - 10 and timeframe not in self.filled:
+        full = MORE.get(timeframe, ALL_BARS)
+        if len(closed) < full - 10 and timeframe not in self.filled:
             self.filled.add(timeframe)
-            return ALL_BARS
-        behind = (now - closed[-1].ts) // TIMEFRAMES[timeframe] if closed else ALL_BARS
-        return max(3, min(int(behind) + 2, ALL_BARS))
+            return full
+        behind = (now - closed[-1].ts) // TIMEFRAMES[timeframe] if closed else full
+        return max(3, min(int(behind) + 2, full))
 
     async def _first_bars(self, timeframe: str) -> None:
         try:

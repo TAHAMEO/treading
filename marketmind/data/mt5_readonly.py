@@ -18,7 +18,7 @@ import keyring
 
 from marketmind.core.clock import now_ms
 from marketmind.core.types import TIMEFRAMES, Bar, Quote
-from marketmind.engine.market import MarketState
+from marketmind.engine.market import BUILT_FROM, MarketState
 
 log = logging.getLogger("marketmind.mt5")
 SERVICE = "MarketMind MT5 investor password"
@@ -29,7 +29,9 @@ class _Terminal(Protocol):
     TIMEFRAME_M1: int
     TIMEFRAME_M5: int
     TIMEFRAME_M15: int
+    TIMEFRAME_M30: int
     TIMEFRAME_H1: int
+    TIMEFRAME_H2: int
     TIMEFRAME_H4: int
     TIMEFRAME_D1: int
 
@@ -114,9 +116,9 @@ class Mt5Feed:
         t = cast(_Terminal, self.terminal)
         code = {
             "1m": t.TIMEFRAME_M1, "5m": t.TIMEFRAME_M5, "15m": t.TIMEFRAME_M15,
-            "1h": t.TIMEFRAME_H1, "4h": t.TIMEFRAME_H4, "1d": t.TIMEFRAME_D1,
+            "30m": t.TIMEFRAME_M30, "1h": t.TIMEFRAME_H1, "2h": t.TIMEFRAME_H2, "4h": t.TIMEFRAME_H4, "1d": t.TIMEFRAME_D1,
         }[timeframe]  # fmt: skip
-        count = 900 if not self.state.bars.get(timeframe) else 5
+        count = (6000 if timeframe == "30m" else 1500) if not self.state.bars.get(timeframe) else 5
         rows = t.copy_rates_from_pos(self.symbol, code, 0, count)
         if rows is None or len(rows) == 0:
             raise Mt5Error("MT5 returned no candles.")
@@ -148,12 +150,12 @@ class Mt5Feed:
             await asyncio.sleep(30)
 
     async def _poll(self) -> None:
-        due = dict.fromkeys(TIMEFRAMES, 0)
+        due = {name: 0 for name in TIMEFRAMES if name not in BUILT_FROM}
         while True:
             now = now_ms()
             await asyncio.to_thread(self.poll_tick, now)
-            for name in TIMEFRAMES:
-                if now >= due[name]:
+            for name, when in due.items():
+                if now >= when:
                     await asyncio.to_thread(self.poll_bars, name, now)
                     due[name] = now + (10_000 if self.offset is not None else 0)
             await asyncio.sleep(0.5)

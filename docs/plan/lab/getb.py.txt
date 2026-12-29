@@ -1,0 +1,11 @@
+import httpx,io,zipfile,numpy as np
+from concurrent.futures import ThreadPoolExecutor
+M=[f"{y}-{m:02}" for y in range(2018,2027) for m in range(1,13) if f"{y}-{m:02}"<="2026-11"]
+def month(a):
+    p,n=a; r=httpx.get(f"https://data.binance.vision/data/spot/monthly/klines/{p}/5m/{p}-5m-{n}.zip",timeout=60)
+    if r.status_code==404: return []
+    r.raise_for_status(); z=zipfile.ZipFile(io.BytesIO(r.content)); L=[x.split(',') for x in z.read(z.namelist()[0]).decode().splitlines()]
+    return [((t//1000 if t>1e14 else t),*map(float,x[1:6]),float(x[9])) for x in L if x[0].isdigit() for t in [int(x[0])]]
+for p in ('BTCUSDT','ETHUSDT','PAXGUSDT'):
+    with ThreadPoolExecutor(4) as e: x=np.array([r for m in e.map(month,[(p,n) for n in M]) for r in m])
+    x=x[np.unique(x[:,0],return_index=True)[1]]; np.save(f'm5/{p}.npy',x); print(p,x.shape,flush=True)

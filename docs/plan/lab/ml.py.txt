@@ -1,0 +1,30 @@
+from lab import *
+from pathlib import Path
+from concurrent.futures import ProcessPoolExecutor
+import warnings,sys; warnings.filterwarnings('ignore')
+CRY=('BTCUSDT','ETHUSDT'); END=lambda m: at(2022) if m in CRY else at(2019)
+F=[f"{q}_{t}" for t in ("30m","1h","2h","4h","1d") for q in ("dist","slope","rsi","adx","mom")]+["vol_rank","break_size","range_atr","body","close_pos","cost","hour_sin","hour_cos","weekday","run","N","tf","agree"]
+def feats(x,tcl):
+    out={}
+    for t in ("30m","1h","2h","4h","1d"):
+        b=bars(x,t); h,l,c=b[:,2],b[:,3],b[:,4]; a=atr(h,l,c); e=ema(c,50); k=np.searchsorted(b[:,0]+TF[t]*MIN,tcl,side='right')-1
+        for n,v in dict(dist=(c-e)/a,slope=(e-np.r_[np.full(10,np.nan),e[:-10]])/a,rsi=(rsi(c,14)-50)/10,adx=adx(h,l,c)[0]/10,mom=(c-np.r_[np.full(20,np.nan),c[:-20]])/a).items(): out[f"{n}_{t}"]=np.where(k>=0,v[np.maximum(k,0)],np.nan)
+    return out
+def data(m):
+    x=raw(m,0,END(m)); X=[];Y=[]
+    for tf in ("1h","2h","3h","4h"):
+        b=bars(x,tf); o,h,l,c=b[:,1],b[:,2],b[:,3],b[:,4]; a=atr(h,l,c); G=feats(x,b[:,0]+TF[tf]*MIN)
+        vr=np.full(len(c),np.nan); w=np.lib.stride_tricks.sliding_window_view(a/c,250); vr[249:]=(w<w[:,-1:]).mean(1); f,sl,sp,_,rel=COST[m]
+        for N in (20,55,120):
+            hi,lo=prev(roll(h,N,True)),prev(roll(l,N,False)); s=np.where(c>hi,1,np.where(c<lo,-1,0)); r=run(b,a,s,3*a,m,part=.5,be=True,trail=3)
+            if not len(r): continue
+            i=r[:,6].astype(int); d=r[:,2]; q=[]
+            for n in F[:25]: v=G[n][i]; q.append(v if n.startswith('adx') else v*d)
+            H=(b[i,0]/3600000+TF[tf]/60)%24; q+=[vr[i],np.where(d>0,c[i]-hi[i],lo[i]-c[i])/a[i],(hi[i]-lo[i])/a[i],d*(c[i]-o[i])/a[i],np.where(d>0,c[i]-l[i],h[i]-c[i])/(h[i]-l[i]+1e-12),((2*sl+sp)*(c[i] if rel else 1)+2*c[i]*f/1e4)/(3*a[i]),np.sin(H/24*6.283),np.cos(H/24*6.283),(b[i,0]//86400000+3)%7,d*(c[i]-c[np.maximum(i-5,0)])/a[i],np.full(len(i),N),np.full(len(i),TF[tf])]
+            q+=[np.sum([d*G[f"dist_{t}"][i]>0 for t in ("30m","1h","2h","4h","1d")],0)]
+            X.append(np.column_stack(q)); Y.append(np.column_stack([r[:,0],r[:,1],d,r[:,0]+r[:,5]*TF[tf]*MIN,np.full(len(i),TF[tf]),np.full(len(i),N)]))
+    return np.concatenate(X),np.concatenate(Y),m
+if __name__=="__main__":
+    M=[p.stem for p in Path('m5').glob('*.npy') if p.stem in COST and p.stem!='PAXGUSDT']
+    with ProcessPoolExecutor(4) as p: D=list(p.map(data,M))
+    np.savez('ml.npz',X=np.concatenate([d[0] for d in D]),Y=np.concatenate([d[1] for d in D]),m=np.concatenate([[d[2]]*len(d[0]) for d in D]))

@@ -1,0 +1,45 @@
+"""Rule C replayed on 5-minute candles: stop, half and trail in their true order as far as 5 minutes can tell. Trail moves only at closes of the trade's own candles."""
+from lock import *
+@nb.njit(cache=True)
+def fine(t5,o5,h5,l5,ts,c,a,step,sig,stopk,part,trail,fee,slip,spr,hb,rel,cap,tgt):
+    out=[]; n=len(c); 
+    for i in range(n-1):
+        d=sig[i]
+        if d==0 or not a[i]>0: continue
+        k=np.searchsorted(t5,ts[i]+step)
+        if k>=len(t5): continue
+        q=o5[k] if rel else 1.; adj=(slip+spr/2)*q; e=o5[k]+d*adj; stop=c[i]-d*stopk*a[i]; risk=d*(e-stop)
+        if risk<=0 or (2*adj+(e+stop)*fee/1e4)/risk>cap: continue
+        P=e+d*part*risk; T=e+d*tgt*risk; half=0.; got=0.; best=c[i]; j=i+1; x=np.nan; m=k; hs=slip*q+spr/2*q
+        while m<len(t5):
+            while j<n and ts[j]+step<=t5[m]:
+                best=max(best,c[j]) if d>0 else min(best,c[j])
+                if trail>0: stop=max(stop,best-trail*a[j]) if d>0 else min(stop,best+trail*a[j])
+                j+=1
+            if d*(o5[m]-stop)<=spr/2*q: x=o5[m]-d*hs; break
+            if (l5[m]-spr/2*q<=stop) if d>0 else (h5[m]+spr/2*q>=stop): x=stop-d*slip*q; break
+            f=(h5[m] if d>0 else l5[m])
+            if part>0 and half==0 and d*(f-P)>=spr/2*q: half=.5; got=.5*part*risk; stop=max(stop,e) if d>0 else min(stop,e)
+            if tgt>0 and d*(f-T)>=spr/2*q: x=T; break
+            m+=1
+        if m>=len(t5): break
+        pnl=got+(1-half)*d*(x-e)-(e+x)*fee/1e4-e*hb/1e4*(t5[m]-t5[k])/28800000.
+        out.append((t5[k],pnl/risk,d,0.,0.,0.,i,0.,t5[m]+300000.))
+    return np.array(out) if out else np.zeros((0,9))
+def runall(k,cs,mod,thr,part,trail,tgt=0.,cost=None):
+    x=raw(k,S0(k)-86400000*5); A=[]
+    for tf,b,a,i,d,Q in cs:
+        fee,sl,sp,hb,rel=cost or COST[k]; Q=Q.copy()
+        if cost: Q[:,5]=((2*sl+sp)+2*b[i,4]*fee/1e4)/(3*a[i])
+        p=mod.predict_proba(np.where(np.isfinite(Q),np.clip(Q,-50,2000),np.nan))[:,1] if thr>0 else np.ones(len(Q)); z=(p>=thr)&(b[i,0]+TF[tf]*MIN>=S0(k)); s=np.zeros(len(b),np.int64); s[i[z]]=d[z]
+        r=fine(x[:,0],x[:,1],x[:,2],x[:,3],b[:,0],b[:,4],a,TF[tf]*MIN,s,3.,part,trail,float(fee),float(sl),float(sp),float(hb),bool(rel),.25,tgt); r[:,5]=TF[tf]; A.append(r)
+    return onepm(A)
+if __name__=="__main__":
+    mod=pickle.load(open('model_search.pkl','rb')); C={k:cand(k)[1] for k in("XAUUSD",)+CRY}; pickle.dump(C,open('C.pkl','wb'))
+    perp=(5,.1,.1,1,0)
+    for nm,part,trail,tgt in (("C half+trail",.5,3,0),("B trail",0,3,0),("A half+1R",.5,0,1)):
+        print(nm)
+        for thr in (.62,0):
+            R={k:runall(k,C[k],mod,thr,part,trail,tgt) for k in C}; r=np.concatenate(list(R.values())); show(f"  all p>{thr}",r); print("     95%",boot(r,(.025,.975)).round(3))
+            show("  gold, broker costs",R["XAUUSD"]); show("  gold, OKX costs",runall("XAUUSD",C["XAUUSD"],mod,thr,part,trail,tgt,perp)); show("  crypto",np.concatenate([R[k] for k in CRY]))
+            if thr>0: np.save(f"path_{nm[0]}.npy",np.concatenate([np.column_stack([R[k],np.full(len(R[k]),q)]) for q,k in enumerate(C)]))

@@ -23,7 +23,9 @@ CREATE TABLE IF NOT EXISTS trades(
   expires_ts INTEGER NOT NULL, status TEXT NOT NULL, exit TEXT, closed_ts INTEGER, exit_reason TEXT,
   gross TEXT, costs TEXT,
   note TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL, evidence TEXT NOT NULL,
-  trail REAL NOT NULL DEFAULT 0, best TEXT NOT NULL DEFAULT '', moved_ts INTEGER NOT NULL DEFAULT 0);
+  trail REAL NOT NULL DEFAULT 0, best TEXT NOT NULL DEFAULT '', moved_ts INTEGER NOT NULL DEFAULT 0,
+  half TEXT NOT NULL DEFAULT '', half_ts INTEGER NOT NULL DEFAULT 0, banked_gross TEXT NOT NULL DEFAULT '0',
+  banked_costs TEXT NOT NULL DEFAULT '0', open_risk TEXT NOT NULL DEFAULT '', score REAL);
 CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, name TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS alerts(
   id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT NOT NULL, above INTEGER NOT NULL, price TEXT NOT NULL,
@@ -45,12 +47,18 @@ def connect(path: Path | str) -> sqlite3.Connection:
     if db.execute("PRAGMA quick_check").fetchone()[0] != "ok":
         raise RuntimeError("The records file is damaged. Restore data/marketmind.db from a backup.")
     db.executescript(SCHEMA)
-    # Records made by version 1 have no columns for a moving stop yet.
+    # Records made by older versions have no columns for a moving stop (1.x) or an early half (2.0) yet.
     have = {r["name"] for r in db.execute("PRAGMA table_info(trades)")}
     for name, kind in (
         ("trail", "REAL NOT NULL DEFAULT 0"),
         ("best", "TEXT NOT NULL DEFAULT ''"),
         ("moved_ts", "INTEGER NOT NULL DEFAULT 0"),
+        ("half", "TEXT NOT NULL DEFAULT ''"),
+        ("half_ts", "INTEGER NOT NULL DEFAULT 0"),
+        ("banked_gross", "TEXT NOT NULL DEFAULT '0'"),
+        ("banked_costs", "TEXT NOT NULL DEFAULT '0'"),
+        ("open_risk", "TEXT NOT NULL DEFAULT ''"),
+        ("score", "REAL"),
     ):
         if name not in have:
             db.execute(f"ALTER TABLE trades ADD COLUMN {name} {kind}")

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 
 D = Decimal
@@ -42,6 +42,11 @@ class Instrument:
     simulated: bool
     is_crypto: bool
     note: str
+
+
+def related(a: Instrument, b: Instrument) -> bool:
+    """Markets that move together, so two trades the same way are really one bigger trade."""
+    return (a.is_crypto and b.is_crypto) or (a.is_gold and b.is_gold and not a.simulated and not b.simulated)
 
 
 OKX_COSTS = "OKX regular taker fee"
@@ -163,3 +168,13 @@ def get_instrument(symbol: str) -> Instrument:
         return INSTRUMENTS[symbol]
     except KeyError:
         raise ValueError(f"Unknown instrument: {symbol}") from None
+
+
+def gold_at_broker_costs() -> Instrument:
+    """OKX's gold price with a typical broker's costs, for an owner who trades gold with a broker.
+
+    The wider broker spread is put into the slippage, because the live quote holds OKX's own narrow one.
+    """
+    okx, broker = INSTRUMENTS["XAU-PERP"], INSTRUMENTS["XAUUSD"].costs
+    slip = broker.slippage + (broker.assumed_spread - okx.costs.assumed_spread) / 2
+    return replace(okx, costs=replace(broker, slippage=slip, assumed_spread=okx.costs.assumed_spread))

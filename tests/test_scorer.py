@@ -1,0 +1,458 @@
+"""Version 3: the scorer, selling half early, all candle lengths, twenty indicators, and what a year could look like."""
+
+from dataclasses import replace
+from decimal import Decimal as D
+from itertools import pairwise
+
+import numpy as np
+import pytest
+
+from marketmind.api import views
+from marketmind.core.instruments import INSTRUMENTS, gold_at_broker_costs, related
+from marketmind.core.types import TIMEFRAMES, Bar, Setup, Side
+from marketmind.engine import insight, plan
+from marketmind.engine.analysis import analyse
+from marketmind.engine.market import MarketState
+from marketmind.features import indicators as ind
+from marketmind.features.volatility import atr, ema, to_series
+from marketmind.ledger.ledger import Kind, LedgerName
+from marketmind.research import backtest
+from marketmind.research import indicators as lab
+from marketmind.strategy import score
+from marketmind.strategy.signals import Params, any_breakout, breakouts
+from tests.helpers import random_bars
+from tests.test_engine import w  # noqa: F401
+from tests.test_trend import GOLD, H4, MINUTE, context, flat_then, same_view
+
+HOUR = TIMEFRAMES["1h"]
+
+
+# --- the scorer -------------------------------------------------------------------------------------------
+def test_the_shipped_scorer_gives_the_same_answers_as_the_one_that_was_tested():
+    """The expected numbers come from scikit-learn, with the very model that took the exam."""
+    rows = np.array(
+        [
+            [0.1, 0.5, 5.0, 1.5, 0.9, 0.03, 3.0, 55, 240, 5],
+            [0.95, 0.1, 14.0, 0.2, 0.4, 0.15, 0.5, 55, 60, 1],
+            [np.nan, 2.5, 7.0, 2.8, 0.99, 0.02, 5.0, 55, 180, 4],
+        ]
+    )
+    assert score.chance(rows) == pytest.approx(EXPECTED, abs=1e-7)
+    assert score.model()["threshold"] == 0.62 and score.chance(np.array([[1e9] * 10]))[0] <= 1
+
+
+EXPECTED = [0.67560938, 0.38173424, 0.69207218]
+
+
+def test_reasons_name_the_strongest_parts_first_and_say_which_way_they_pull():
+    good = score.reasons([0.1, 0.5, 5.0, 1.5, 0.9, 0.03, 3.0, 55, 240, 5])
+    assert [r["helps"] for r in good] == [True] * 3 and good[0]["text"] == "The market was calm before it"
+    bad = score.reasons([0.95, 0.1, 14.0, 0.2, 0.4, 0.15, 0.1, 55, 60, 1], count=4)
+    assert [r["helps"] for r in bad] == [False] * 4
+    assert "Little push in the last candles" in [r["text"] for r in bad]
+    everything = score.reasons([0.1] * 10, count=10)
+    assert len(everything) == 7, "three numbers mean little to a reader and are left out"
+
+
+def test_votes_use_only_what_had_closed():
+    bars = random_bars(300, 4, step=HOUR)
+    s = to_series(bars)
+    sides = np.sign(s.close - ema(s.close, 50))
+    ends = np.array([s.ts[100] + HOUR - 1, s.ts[100] + HOUR, s.ts[100] + HOUR + 1, s.ts[-1] + 9 * HOUR])
+    got = score.votes(ends, {"1h": s})
+    assert got["1h"].tolist() == [sides[99], sides[100], sides[100], sides[-1]]
+    assert all(np.isnan(got[f]).all() for f in score.FRAMES if f != "1h")
+    young = score.votes(np.array([0, s.ts[48] + HOUR, s.ts[49] + HOUR]), {"1h": s})["1h"]
+    assert np.isnan(young[:2]).all() and young[2] == sides[49], "unknown until 50 candles have closed"
+    assert np.isnan(score.votes(ends, {"1h": to_series(bars[:49])})["1h"]).all()
+
+
+def test_calm_rank_by_hand():
+    rng = np.random.default_rng(3)
+    size, price = rng.uniform(1, 5, 700), rng.uniform(90, 110, 700)
+    got = score.calm_rank(size, price)
+    assert np.isnan(got[:249]).all() and np.isnan(score.calm_rank(size[:249], price[:249])).all()
+    for i in (249, 400, 699):
+        x = size[i - 249 : i + 1] / price[i - 249 : i + 1]
+        assert got[i] == pytest.approx(sum(x < x[-1]) / 250)
+
+
+def test_the_ten_numbers_of_a_breakout_by_hand():
+    ctx = context(flat_then(*([100.0] * 200), 101.4), costs=INSTRUMENTS["XAUUSD"].costs)
+    [b] = [b for b in breakouts(ctx) if b.index == len(ctx.s) - 1]
+    a = float(ctx.v.atr[-1])
+    top, low = 100.5, 99.5
+    want = {
+        "break_size": (101.4 - top) / a, "range_atr": (top - low) / a, "body": 1.4 / a,
+        "close_pos": (101.4 - 99.5) / (101.9 - 99.5), "cost": (2 * 0.05 + 0.35) / (3 * a), "run": 1.4 / a,
+        "N": 55, "tf": 240, "agree": 5,
+    }  # fmt: skip
+    got = dict(zip(score.model()["names"], b.numbers, strict=True))
+    assert {k: got[k] for k in want} == pytest.approx(want) and got["vol_rank"] == score.calm_rank(ctx.v.atr, ctx.s.close)[-1]
+    assert b.known and b.score == pytest.approx(score.chance(np.array([b.numbers]))[0])
+    down = context([replace(x, open=200 - x.open, high=200 - x.low, low=200 - x.high, close=200 - x.close)
+                    for x in flat_then(*([100.0] * 200), 101.4)], costs=INSTRUMENTS["XAUUSD"].costs)  # fmt: skip
+    mirror = breakouts(down)[-1]
+    assert mirror.index == len(down.s) - 1
+    assert mirror.side is Side.SHORT
+    for name, x, y in zip(score.model()["names"], b.numbers, mirror.numbers, strict=True):
+        if name not in ("vol_rank", "cost"):
+            assert x == pytest.approx(y), name
+
+
+# --- selling half early -----------------------------------------------------------------------------------
+def test_the_simulator_sells_half_and_moves_the_stop_as_worked_out_by_hand():
+    free = replace(GOLD.costs, fee_bps=D(0), assumed_spread=D(0), slippage=D(0), holding_bps_per_8h=D(0))
+    ctx = backtest.make_context(flat_then(101.4, 103.0, 107.0, 100.0), "4h")
+    [sig] = [s for s in any_breakout(ctx, Params()) if s.index == 130]
+    [t] = backtest.simulate(ctx, [sig], free)
+    risk = 101.4 - sig.stop
+    # Entry 101.4. The half goes in the candle that first trades half a risk higher; the rest ends at entry or better.
+    first = next(i for i in range(131, 134) if ctx.s.high[i] >= 101.4 + risk / 2)
+    assert (t.entry, t.half_index, t.reason) == (pytest.approx(101.4), first, "STOP") and t.exit >= 101.4 - 1e-9
+    assert t.r == pytest.approx(0.25 + 0.5 * (t.exit - 101.4) / risk)
+    never = backtest.simulate(ctx, [replace(sig, half=50.0)], free)[0]
+    assert never.half_index is None and never.r == pytest.approx((never.exit - 101.4) / risk)
+
+
+def smart(world, side=Side.LONG, money="100000", distance=30.0):
+    way = 1 if side is Side.LONG else -1
+    state = world.e.states["DEMO-GOLD"]
+    open_ts = world.now - world.now % H4
+    state.bars["4h"] = [Bar(open_ts - (200 - i) * H4, 3000, 3005, 2995, 3000, 1.0) for i in range(200)]
+    world.price("DEMO-GOLD", 3000)
+    world.do("ADD_ENTRY", ledger="PRACTICE", kind="DEPOSIT", amount=money)
+    world.e.setups["s"] = Setup(
+        "s", "DEMO-GOLD", "4h", "smart_breakout", side, open_ts, open_ts + H4, 3000.0, 3000.0 - distance * way, None, "x",
+        3.0, 0.5, 0.65,
+    )  # fmt: skip
+    got = world.do("TAKE_SETUP", setup_id="s")
+    assert got["ok"], got
+    return way, world.e.broker.open_trades()[0]
+
+
+@pytest.mark.parametrize("side", [Side.LONG, Side.SHORT])
+def test_a_live_trade_sells_half_moves_its_stop_and_keeps_honest_books(w, side):  # noqa: F811
+    way, t = smart(w, side)
+    before = t.units
+    assert t.half == t.entry + (t.entry - t.stop) / 2 and t.score == 0.65 and t.open_risk == t.risk > 0
+    w.price("DEMO-GOLD", float(t.half) - 0.2 * way)
+    w.e._watch_trades(w.now)
+    assert w.e.broker.open_trades()[0].half_ts == 0, "not there yet"
+    w.price("DEMO-GOLD", float(t.half) + 0.2 * way)
+    for _ in range(3):
+        w.e._watch_trades(w.now)
+    [now] = w.e.broker.open_trades()
+    assert (now.units * 2, now.stop, now.half_ts, now.open_risk, now.risk) == (before, t.entry, w.now, 0, t.risk)
+    account = w.e.account(LedgerName.PRACTICE, w.now)
+    assert account["open_risk"] == 0 and account["balance"] == 100_000 + now.banked_gross - now.banked_costs
+    assert now.banked_gross == (abs(t.half - t.entry) * now.units).quantize(D("0.01"))
+    [note] = [n["text"] for n in w.e.notices if "half was sold" in n["text"]]
+    assert "the stop moved to the entry" in note
+    shown = views.paper(w.e, LedgerName.PRACTICE)["open"][0]
+    assert shown["half_ts"] == w.now and shown["banked_gross"] == str(now.banked_gross)
+    w.price("DEMO-GOLD", float(t.entry) - 1 * way)
+    w.e._watch_trades(w.now)
+    row = w.e.db.execute("SELECT * FROM trades").fetchone()
+    assert (row["status"], row["exit_reason"]) == ("CLOSED", "STOP")
+    net = D(row["gross"]) - D(row["costs"])
+    assert w.e.ledger.balance(LedgerName.PRACTICE) == 100_000 + net and w.e.ledger.verify(LedgerName.PRACTICE)
+    kinds = [x.kind for x in w.e.ledger.entries(LedgerName.PRACTICE)]
+    assert kinds.count(Kind.TRADE_PNL) == 2
+    [closed] = views.paper(w.e, LedgerName.PRACTICE)["closed"]
+    assert closed["r"] == pytest.approx(float(net / t.risk)) and closed["net"] == str(net), "R is judged on the whole risk"
+    assert 0 < closed["r"] < 0.3
+
+
+def test_the_smallest_size_is_not_split_but_its_stop_still_moves(w):  # noqa: F811
+    _, t = smart(w, money="7000")
+    assert t.volume == D("0.01")
+    w.price("DEMO-GOLD", float(t.half) + 1)
+    w.e._watch_trades(w.now)
+    [now] = w.e.broker.open_trades()
+    assert (now.units, now.stop, now.banked_gross, now.open_risk) == (t.units, t.entry, 0, 0)
+    assert any("too small to split" in n["text"] for n in w.e.notices)
+    assert [x.kind for x in w.e.ledger.entries(LedgerName.PRACTICE)] == [Kind.DEPOSIT], "nothing was sold, nothing is booked"
+
+
+def test_half_can_be_sold_only_once(w):  # noqa: F811
+    _, t = smart(w)
+    inst = w.e.states["DEMO-GOLD"].inst
+    w.e._half(t, t.half, w.now, inst)
+    with pytest.raises(ValueError, match="already sold"):
+        w.e._half(t, t.half, w.now, inst)
+    assert not w.e.db.in_transaction and len(w.e.ledger.entries(LedgerName.PRACTICE)) == 3
+
+
+@pytest.mark.parametrize(("path", "ends"), [("up", "OPEN"), ("up, back", "STOP"), ("down", "STOP")])
+def test_a_pause_is_replayed_with_the_half_in_its_right_place(w, path, ends):  # noqa: F811
+    _, t = smart(w)
+    state = w.e.states["DEMO-GOLD"]
+    first = w.now // MINUTE * MINUTE
+    w.advance(20 * MINUTE)
+    high, back = float(t.half) + 2, float(t.entry) - 3
+    prices = {
+        "up": {5: (3005, high)},
+        "up, back": {5: (3005, high), 9: (back, 3005)},
+        "down": {5: (2960, 3000), 9: (3005, high)},
+    }
+    bars = [Bar(m, 3005, 3006, 3004, 3005, 1.0) for m in range(first, w.now - w.now % MINUTE, MINUTE)]
+    for k, (low, top) in prices[path].items():
+        bars[k] = replace(bars[k], low=min(low, 3004), high=max(top, 3006))
+    state.bars["1m"] = bars
+    w.price("DEMO-GOLD", 3005)
+    w.e._watch_trades(w.now)
+    row = w.e.db.execute("SELECT * FROM trades").fetchone()
+    halved = first + 6 * MINUTE if path != "down" else 0
+    assert (row["half_ts"], row["exit_reason"] or row["status"]) == (halved, ends)
+    if path == "up, back":
+        assert row["closed_ts"] == first + 10 * MINUTE and D(row["exit"]) <= t.entry
+    if path == "down":
+        assert row["closed_ts"] == first + 6 * MINUTE
+
+
+def already_open(world, symbol):
+    names = "ledger,symbol,strategy,timeframe,side,volume,units,entry,stop,target,risk,opened_ts,checked_ts,expires_ts"
+    names += ",status,reason,evidence"
+    row = ("PAPER", symbol, "own", "1h", "long", "1", "1", "9", "8", "", "5", 1, 1, 9, "OPEN", "r", "{}")
+    world.e.db.execute(f"INSERT INTO trades({names}) VALUES ({','.join('?' * len(row))})", row)
+
+
+# --- limits ---------------------------------------------------------------------------------------------------
+def test_two_markets_that_move_together_count_as_one_trade(w):  # noqa: F811
+    gold, spot, btc, eth, demo = (INSTRUMENTS[k] for k in ("XAU-PERP", "XAUUSD", "BTC-PERP", "ETH-PERP", "DEMO-GOLD"))
+    assert related(btc, eth) and related(gold, spot) and not related(gold, btc) and not related(demo, gold)
+    setup = Setup("e", "ETH-PERP", "4h", "smart_breakout", Side.LONG, w.now, w.now + H4, 3000.0, 2900.0, None, "x", 3.0)
+    assert w.e._related_trade(setup) == ""
+    already_open(w, "BTC-PERP")
+    assert w.e._related_trade(setup) == btc.name and w.e._related_trade(replace(setup, side=Side.SHORT)) == ""
+    assert w.e._related_trade(replace(setup, symbol="XAU-PERP")) == ""
+
+
+def test_the_fall_from_the_best_counts_trading_only_and_can_start_again(w):  # noqa: F811
+    book, name = w.e.ledger, LedgerName.PRACTICE
+    book.post(name, Kind.DEPOSIT, D(10_000), w.now)
+    for i, amount in enumerate((500, -300, -200, 100)):
+        book.post(name, Kind.TRADE_PNL, D(amount), w.now + i + 1)
+    book.post(name, Kind.WITHDRAWAL, D(-4000), w.now + 9)
+    assert book.fall_since(name, 0) == 400
+    assert w.e.account(name, w.now)["peak"] == 10_000 + 100 - 4000 + 400
+    assert w.do("UPDATE_SETTINGS", changes={"drawdown_from_ts": w.now + 4})["ok"]
+    account = w.e.account(name, w.now)
+    assert account["peak"] == account["equity"] == 6_100, "after the owner looked at it, counting starts again"
+
+
+def test_gold_can_be_judged_at_a_brokers_costs_but_not_halfway_through_a_trade(w):  # noqa: F811
+    broker, spot = gold_at_broker_costs().costs, INSTRUMENTS["XAUUSD"].costs
+    assert broker.fee_bps == 0 and broker.assumed_spread + 2 * broker.slippage == spot.assumed_spread + 2 * spot.slippage
+    assert w.do("UPDATE_SETTINGS", changes={"gold_costs": "broker"})["ok"]
+    assert w.e.states["XAU-PERP"].inst.costs == broker
+    already_open(w, "XAU-PERP")
+    assert "Close your open gold trade" in w.do("UPDATE_SETTINGS", changes={"gold_costs": "okx"})["error"]
+    assert w.e.settings.gold_costs == "broker" and w.e.states["XAU-PERP"].inst.costs == broker
+
+
+# --- all candle lengths -----------------------------------------------------------------------------------
+@pytest.mark.parametrize(("small", "big", "parts"), [("5m", "10m", 2), ("1h", "3h", 3)])
+def test_candles_that_no_feed_offers_are_built_from_smaller_ones(small, big, parts):
+    step = TIMEFRAMES[small]
+    start = 1_760_000_400_000 // (TIMEFRAMES["1d"]) * TIMEFRAMES["1d"]
+    bars = [replace(b, ts=start + i * step) for i, b in enumerate(random_bars(parts * 40 + 1, 8))]
+    bars[-1] = replace(bars[-1], closed=False)
+    state = MarketState(GOLD)
+    state.merge_bars(small, bars[1:20], 1)
+    state.merge_bars(small, bars, 2)
+    got = state.bars[big]
+    assert len(got) == 41 and [b.closed for b in got] == [True] * 40 + [False] and got[0].ts == start
+    for i, b in enumerate(got[:-1]):
+        part = bars[i * parts : (i + 1) * parts]
+        assert (b.open, b.close, b.volume) == (part[0].open, part[-1].close, sum(x.volume for x in part))
+        assert (b.high, b.low) == (max(x.high for x in part), min(x.low for x in part))
+    hole = [b for b in bars if b.ts != start + parts * 5 * step]
+    broken, resting = MarketState(GOLD), MarketState(INSTRUMENTS["XAUUSD"])
+    broken.merge_bars(small, hole, 1)
+    resting.merge_bars(small, hole, 1)
+    assert len(broken.bars[big]) == 40, "a candle with a missing part is never shown"
+    assert len(resting.bars[big]) == 41, "but a broker's gold rests every night, so there it is normal"
+
+
+def test_a_setup_waits_for_the_other_candle_lengths_but_not_for_ever(w):  # noqa: F811
+    state = w.e.states["DEMO-GOLD"]
+    end = w.now - w.now % HOUR
+    assert state.frame_ready("30m", end)
+    kept = state.bars["30m"]
+    state.bars["30m"] = [b for b in kept if b.ts < end - TIMEFRAMES["30m"]]
+    assert not state.frame_ready("30m", end)
+    looked = []
+    w.e.analysis = lambda *k: looked.append(k)
+    w.e._seen_bar.clear()
+    w.e._find_setups(state, end + 5000)
+    assert ("DEMO-GOLD", "1h") not in looked
+    w.e._find_setups(state, end + 91_000)
+    assert ("DEMO-GOLD", "1h") in looked
+
+
+def test_every_candle_length_is_in_the_table(w):  # noqa: F811
+    got = views.frames(w.e, "DEMO-GOLD")
+    assert [f["timeframe"] for f in got["frames"]] == ["5m", "10m", "15m", "30m", "1h", "2h", "3h", "4h", "1d"]
+    trends = [f["trend"] for f in got["frames"]]
+    assert got["agreement"] == {"up": trends.count(1), "down": trends.count(-1), "all": 9} and set(trends) <= {1, -1, 0}
+    for f in got["frames"]:
+        a = w.e.analysis("DEMO-GOLD", f["timeframe"])
+        s = a.context.s
+        assert f["buys"] + f["sells"] <= 20 and f["low"] <= s.close[-1] <= f["high"] and 0 <= f["place"] <= 1
+        assert (
+            f["trend"] == np.sign(s.close[-1] - ema(s.close, 50)[-1])
+            and f["closed_ts"] == s.ts[-1] + TIMEFRAMES[f["timeframe"]]
+        )
+        assert f["move"] == pytest.approx((s.close[-1] - s.close[-6]) / a.context.v.atr[-1])
+    empty = views.frames(w.e, "ETH-PERP")
+    assert empty["agreement"]["all"] == 0 and not any(f["ready"] for f in empty["frames"])
+
+
+# --- twenty indicators ------------------------------------------------------------------------------------
+def walk(n=900, seed=5):
+    return to_series(random_bars(n, seed, step=HOUR))
+
+
+@pytest.mark.parametrize("name", list(ind.INDICATORS))
+def test_an_indicator_never_looks_ahead_and_speaks_both_ways(name):
+    s = walk()
+    fn = ind.INDICATORS[name].fn
+    whole = np.nan_to_num(fn(s))
+    assert len(whole) == len(s) and set(np.unique(whole)) <= {-1.0, 0.0, 1.0}
+    if name != "golden_cross":
+        assert (whole > 0).sum() > 3 and (whole < 0).sum() > 3
+    for cut in (300, 555, 899):
+        part = type(s)(*(getattr(s, f)[:cut] for f in ("ts", "open", "high", "low", "close", "volume")))
+        assert np.array_equal(np.nan_to_num(fn(part)), whole[:cut]), "the past must not change when new candles arrive"
+    for few in (1, 2, 5, 15, 30, 60):
+        part = type(s)(*(getattr(s, f)[:few] for f in ("ts", "open", "high", "low", "close", "volume")))
+        assert len(fn(part)) == few
+
+
+def mirrored(s):
+    return replace(s, open=9000 - s.open, high=9000 - s.low, low=9000 - s.high, close=9000 - s.close)
+
+
+@pytest.mark.parametrize("name", list(ind.INDICATORS))
+def test_an_indicator_treats_up_and_down_alike(name):
+    s = walk(700, 9)
+    a, b = (np.nan_to_num(ind.INDICATORS[name].fn(x)) for x in (s, mirrored(s)))
+    # A tie, or a start that must pick a side, may differ. Nothing else may.
+    start = {"parabolic": 40, "supertrend": 60}.get(name, 0)
+    assert (a[start:] != -b[start:]).mean() < 0.01
+
+
+def test_indicators_against_the_plain_textbook_way():
+    s = walk(400, 12)
+    c = s.close
+    gains, losses = np.maximum(np.diff(c), 0), np.maximum(-np.diff(c), 0)
+    up, down = gains[:14].mean(), losses[:14].mean()
+    plain = {14: 100 - 100 / (1 + up / down)}
+    for i in range(14, len(gains)):
+        up, down = (up * 13 + gains[i]) / 14, (down * 13 + losses[i]) / 14
+        plain[i + 1] = 100 - 100 / (1 + up / down)
+    got = ind.rsi(c, 14)
+    assert np.isnan(got[:14]).all() and got[14:] == pytest.approx([plain[i] for i in range(14, 400)])
+    signal = ind.INDICATORS["rsi14"].fn(s)
+    want = [1 if plain[i - 1] < 30 <= plain[i] else -1 if plain[i - 1] > 70 >= plain[i] else 0 for i in range(15, 400)]
+    assert signal[15:].tolist() == want
+    got = ind.INDICATORS["channel20"].fn(s)
+    state = [0] * 20 + [int(c[i] > max(s.high[i - 20 : i])) - int(c[i] < min(s.low[i - 20 : i])) for i in range(20, 400)]
+    assert got[21:].tolist() == [state[i] if state[i] != state[i - 1] else 0 for i in range(21, 400)]
+    got = ind.INDICATORS["momentum"].fn(s)
+    sign = [np.sign(c[i] - c[i - 12]) for i in range(12, 400)]
+    assert got[13:].tolist() == [int(b > 0 >= a) - int(b < 0 <= a) for a, b in pairwise(sign)]
+
+
+def test_supertrend_and_parabolic_stay_on_the_right_side_of_price():
+    s = walk(1500, 3)
+    size = atr(s, 10)
+    way = ind.supertrend(s)
+    turns = np.flatnonzero((way[1:] != way[:-1]) & (way[:-1] != 0)) + 1
+    assert len(turns) > 10 and not way[: np.flatnonzero(size > 0)[0]].any()
+    for i in turns:
+        assert (s.close[i] - s.close[i - 1]) * way[i] > 0, "it turns with price"
+    dots = ind.parabolic(s)
+    turns = np.flatnonzero(dots[1:] != dots[:-1]) + 1
+    assert len(turns) > 50
+    for a, b in pairwise(turns):
+        assert b - a >= 1 and dots[a] == -dots[b]
+
+
+def test_each_indicator_is_judged_in_the_same_simple_way():
+    ctx = backtest.make_context(random_bars(900, 5, step=HOUR), "1h")
+    found = np.nan_to_num(ind.INDICATORS["macd"].fn(ctx.s))
+    signals = lab.signals(ctx, "macd")
+    assert [s.index for s in signals] == [i for i in np.flatnonzero(found) if ctx.v.atr[i] > 0]
+    for s in signals:
+        way = 1 if s.side is Side.LONG else -1
+        assert way == found[s.index] and s.reward == 1.0
+        assert way * (ctx.s.close[s.index] - s.stop) == pytest.approx(2 * ctx.v.atr[s.index])
+    assert len(lab.trades(ctx, "macd", GOLD.costs)) == len(backtest.simulate(ctx, signals, GOLD.costs, 1e9)) > 10
+
+
+def test_the_many_year_table_is_complete_and_honest():
+    check = lab.check()
+    assert check["times"] == ["5m", "10m", "15m", "30m", "1h", "2h", "3h", "4h", "1d"]
+    for market in check["markets"].values():
+        assert set(market["table"]) == set(ind.INDICATORS) and market["from_ts"] < market["to_ts"]
+        for row in market["table"].values():
+            assert list(row) == check["times"]
+            for c in row.values():
+                assert c["low"] <= c["mean_r"] <= c["high"] and c["mean_r"] <= c["before_costs"] + 0.05
+                told = (
+                    "TOO_FEW" if c["trades"] < 100 else "EARNED" if c["low"] > 0 else "LOST" if c["high"] < 0 else "UNCLEAR"
+                )
+                assert c["verdict"] == told
+
+
+def test_the_indicator_page_says_what_each_one_did_and_says_now(w):  # noqa: F811
+    got = views.indicators(w.e, "DEMO-GOLD", "1h")
+    a = w.e.analysis("DEMO-GOLD", "1h")
+    assert [r["id"] for r in got["rows"]] == list(ind.INDICATORS) and got["group"] == "gold"
+    for r in got["rows"]:
+        found = np.nan_to_num(ind.INDICATORS[r["id"]].fn(a.context.s))
+        at = int(np.flatnonzero(found)[-1])
+        assert r["now"]["side"] == ("long" if found[at] > 0 else "short") and r["now"]["bars_ago"] == len(found) - 1 - at
+        assert r["score"]["trades"] >= len(r["trades"]) and len(r["trades"]) <= 60
+    assert w.e.insight("DEMO-GOLD", "1h") is w.e.insight("DEMO-GOLD", "1h"), "worked out once per candle"
+    empty = views.indicators(w.e, "BTC-PERP", "1h")
+    assert empty["rows"] == [] and empty["group"] == "crypto" and len(empty["about"]) == 20 and empty["since"] is None
+
+
+# --- what a year could look like ----------------------------------------------------------------------------
+def test_a_year_drawn_from_equal_results_is_worked_out_by_hand(monkeypatch):
+    fake = {
+        "ideas": {
+            "smart_breakout": {"results": [1.0] * 40, "per_year": 20.0},
+            "trend_follow": {"results": [-1.0] * 40, "per_year": 20.0},
+        }
+    }
+    monkeypatch.setattr(plan, "long_check", lambda: fake)
+    insight.expect.cache_clear()
+    up, down = insight.expect("smart_breakout", 1.0), insight.expect("trend_follow", 1.0)
+    insight.expect.cache_clear()
+    assert up["typical"] == up["bad"] == up["good"] == pytest.approx(1.01**20 - 1) and up["losing_year"] == up["fall"] == 0
+    assert up["losing_run"] == 0 and up["points"][-1] == 20 and up["fan"][2][-1] == pytest.approx(1.01**20 - 1)
+    assert down["fall"] == pytest.approx(1 - 0.99**20) and (down["losing_run"], down["losing_year"]) == (20, 1.0)
+
+
+def test_more_risk_means_bigger_falls():
+    insight.expect.cache_clear()
+    calm, wild = (views.expect("smart_breakout", D(r)) for r in ("0.5", "2"))
+    assert (
+        0 < calm["bad_fall"] < wild["bad_fall"] and calm["losing_year"] < 0.5 and calm["bad"] < calm["typical"] < calm["good"]
+    )
+    assert calm["trades"] == round(plan.long_check()["ideas"]["smart_breakout"]["per_year"])
+
+
+def test_the_newest_breakout_is_told_with_its_score_and_reasons():
+    bars = flat_then(*([100.0] * 200), 101.4)
+    a = analyse(bars, "4h", same_view(bars, H4), GOLD.costs)
+    told = plan._last_break(a)
+    [b] = breakouts(a.context)[-1:]
+    assert told["score"] == b.score and told["liked"] == (b.score >= 0.62) and told["side"] is Side.LONG
+    assert told["ts"] == bars[-1].ts + H4 and told["price"] == 101.4 and len(told["reasons"]) == 3
+    assert plan._last_break(analyse(bars, "4h", {}, GOLD.costs)) is None, "without all votes nothing is claimed"

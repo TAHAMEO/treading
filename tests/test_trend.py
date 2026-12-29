@@ -11,27 +11,32 @@ import numpy as np
 import pytest
 
 from marketmind.api import mcp_server, views
-from marketmind.core.instruments import INSTRUMENTS
+from marketmind.core.instruments import INSTRUMENTS, gold_at_broker_costs
 from marketmind.core.types import TIMEFRAMES, Bar, Setup, Side
 from marketmind.data import history
 from marketmind.engine import plan
 from marketmind.engine.analysis import analyse
 from marketmind.engine.market import MarketState
 from marketmind.engine.store import connect
+from marketmind.features.volatility import to_series
 from marketmind.ledger.ledger import LedgerName
 from marketmind.paper import broker as paper
 from marketmind.paper import fills
 from marketmind.research import backtest
 from marketmind.risk.gate import evaluate
+from marketmind.strategy import score
 from marketmind.strategy.signals import (
+    HALF_AT,
+    RANGE_BARS,
+    STOP_ATR,
     STRATEGIES,
-    TREND_ATR,
-    TREND_BARS,
     Params,
+    any_breakout,
+    range_levels,
+    smart_breakout,
     sweep_with_trend,
-    trend_fixed_target,
+    trend_any,
     trend_follow,
-    trend_levels,
 )
 from tests.helpers import random_bars
 from tests.test_engine import NOW, w  # noqa: F401
@@ -41,6 +46,16 @@ H4 = TIMEFRAMES["4h"]
 MINUTE = 60_000
 GOLD = INSTRUMENTS["XAU-PERP"]
 TREND = STRATEGIES["trend_follow"]
+
+
+def same_view(bars, step):
+    """Every voting candle length sees the same closes at the same moments."""
+    s = to_series(bars)
+    return {f: replace(s, ts=s.ts + step - TIMEFRAMES[f]) for f in score.FRAMES}
+
+
+def context(bars, timeframe="4h", costs=GOLD.costs):
+    return replace(backtest.make_context(bars, timeframe, same_view(bars, TIMEFRAMES[timeframe])), costs=costs)
 
 
 # --- the signal -------------------------------------------------------------------------------------------
@@ -56,27 +71,28 @@ def flat_then(*closes, calm=130):
 def test_a_close_outside_the_range_gives_a_signal_in_that_direction():
     for close, side in ((101.2, Side.LONG), (98.8, Side.SHORT)):
         ctx = backtest.make_context(flat_then(close), "4h")
-        [s] = trend_follow(ctx, Params())
-        gap = TREND_ATR * float(ctx.v.atr[-1])
-        assert (s.index, s.side, s.reward, s.trail) == (130, side, 0.0, TREND_ATR)
+        [s] = trend_any(ctx, Params())
+        gap = STOP_ATR * float(ctx.v.atr[-1])
+        assert (s.index, s.side, s.reward, s.trail, s.half, s.score) == (130, side, 0.0, STOP_ATR, 0.0, None)
         assert s.stop == pytest.approx(close - gap if side is Side.LONG else close + gap)
-        assert ("above its 20-day high" if side is Side.LONG else "below its 20-day low") in s.reason
-        [t] = trend_fixed_target(ctx, Params(9.0, 2.5))
-        assert (t.stop, t.reward, t.trail) == (s.stop, 2.5, 0.0), "the comparison differs only in how it ends"
+        assert ("above its range of 55" if side is Side.LONG else "below its range of 55") in s.reason
+        assert any_breakout(ctx, Params()) == [replace(s, half=HALF_AT)], "the two ideas differ only in how they end"
+        assert smart_breakout(ctx, Params()) == trend_follow(ctx, Params()) == [], "no votes, no score, no trade"
     for quiet in (101.0, 99.0, 100.5):
-        assert trend_follow(backtest.make_context(flat_then(quiet), "4h"), Params()) == [], "touching the edge is not outside"
+        assert trend_any(backtest.make_context(flat_then(quiet), "4h"), Params()) == [], "touching the edge is not outside"
 
 
-def test_the_range_is_the_120_candles_before_and_never_the_candle_itself():
-    bars = random_bars(400, 5, step=H4)
-    ctx = backtest.make_context(bars, "4h")
-    high, low = trend_levels(ctx.s)
-    assert np.isnan(high[:TREND_BARS]).all() and np.isnan(low[:TREND_BARS]).all()
-    for i in range(TREND_BARS, 400):
-        before = bars[i - TREND_BARS : i]
+def test_the_range_is_the_55_candles_before_and_never_the_candle_itself():
+    bars = random_bars(400, 2, step=H4)
+    ctx = context(bars)
+    high, low = range_levels(ctx.s)
+    assert np.isnan(high[:RANGE_BARS]).all() and np.isnan(low[:RANGE_BARS]).all()
+    for i in range(RANGE_BARS, 400):
+        before = bars[i - RANGE_BARS : i]
         assert (high[i], low[i]) == (max(b.high for b in before), min(b.low for b in before))
-    assert all(np.isnan(x).all() for x in trend_levels(backtest.make_context(bars[:100], "4h").s))
-    cut = backtest.make_context(bars[:300], "4h")
+    assert all(np.isnan(x).all() for x in range_levels(backtest.make_context(bars[:55], "4h").s))
+    cut = context(bars[:300])
+    assert trend_follow(cut, Params())
     assert [s for s in trend_follow(ctx, Params()) if s.index < 300] == trend_follow(cut, Params()), "no look into the future"
 
 
@@ -89,7 +105,7 @@ def test_the_stop_follows_the_best_close_and_never_moves_back():
 def start(side=Side.LONG, entry=100.0, stop=94.0, at=0) -> paper.PaperTrade:
     return paper.PaperTrade(
         1, LedgerName.PAPER, "XAU-PERP", "trend_follow", "4h", side, D(1), D(1), D(str(entry)), D(str(stop)), None, D(6),
-        at, at, paper.NO_LIMIT, TREND_ATR, D(str(entry)), at,
+        at, at, paper.NO_LIMIT, STOP_ATR, D(str(entry)), at,
     )  # fmt: skip
 
 
@@ -104,38 +120,44 @@ def test_one_candle_moves_a_live_stop_as_worked_out_by_hand():
     assert (down.best, down.stop) == (D(90), D(96))
 
 
+@pytest.mark.parametrize("early", [False, True])
 @pytest.mark.parametrize("seed", range(6))
-def test_paper_trading_and_the_simulator_agree_on_every_trade(seed):
+def test_paper_trading_and_the_simulator_agree_on_every_trade(seed, early):
     """The same candles through the code that runs live, and through the code that produced the published numbers."""
     bars = random_bars(3_000, seed + 20, step=H4)
     ctx = backtest.make_context(bars, "4h")
     costs = GOLD.costs
-    tested = backtest.simulate(ctx, trend_follow(ctx, Params()), costs)
-    assert len(tested) > 20
-    signals = {s.index: s for s in trend_follow(ctx, Params())}
+    found = (any_breakout if early else trend_any)(ctx, Params())
+    tested = backtest.simulate(ctx, found, costs)
+    assert len(tested) > 20 and any(r.half_index is not None for r in tested) is early
+    signals = {s.index: s for s in found}
     for r in tested:
         s = signals[r.entry_index - 1]
         t = replace(
             start(s.side, round(r.entry, 6), s.stop, bars[r.entry_index].ts), best=D(str(bars[s.index].close)),
-            moved_ts=bars[s.index].ts + H4,
+            moved_ts=bars[s.index].ts + H4, half=D(str(r.entry + s.half * (r.entry - s.stop))) if early else None,
         )  # fmt: skip
+        halved = None
         for i in range(r.entry_index, r.exit_index + 1):
             hit = paper.check_bars(t, [bars[i]], H4, GOLD)
-            if hit:
+            if hit and hit[1] == "HALF":
+                t, halved = replace(t, half_ts=hit[2], stop=fills.moved_stop(t.is_long, t.stop, t.entry, D(0))), i
+                assert float(hit[0]) == pytest.approx(r.entry + 0.5 * (r.entry - s.stop))
+            elif hit:
                 break
             t = replace(paper.follow(t, bars[i], H4, float(ctx.v.atr[i]), 6), checked_ts=bars[i].ts + H4)
-        assert hit and (i, hit[1]) == (r.exit_index, "STOP"), r
+        assert hit and (i, hit[1]) == (r.exit_index, "STOP") and halved == r.half_index, r
         assert float(hit[0]) == pytest.approx(r.exit, abs=1e-5)
 
 
 def test_the_simulator_keeps_a_trade_open_only_when_asked():
     bars = flat_then(*(101.2 + i for i in range(20)))
     ctx = backtest.make_context(bars, "4h")
-    signals = trend_follow(ctx, Params())
+    signals = trend_any(ctx, Params())
     assert backtest.simulate(ctx, signals, GOLD.costs) == []
     [t] = backtest.simulate(ctx, signals, GOLD.costs, keep_open=True)
     assert (t.reason, t.entry_index, t.exit_index, t.side) == ("OPEN", 131, 149, Side.LONG) and t.r > 1
-    assert t.stop == pytest.approx(bars[-1].close - TREND_ATR * float(ctx.v.atr[-1])), "the stop it has now"
+    assert t.stop == pytest.approx(bars[-1].close - STOP_ATR * float(ctx.v.atr[-1])), "the stop it has now"
 
 
 # --- a trade with a moving stop in the running app --------------------------------------------------------
@@ -169,7 +191,7 @@ def test_a_live_stop_moves_once_per_candle_and_then_ends_the_trade(w, side, way)
     w.price("DEMO-GOLD", 3040 if way > 0 else 2960)
     w.e._watch_trades(w.now)
     [moved] = w.e.broker.open_trades()
-    atr = float(analyse(state.closed_bars("4h"), "4h").context.v.atr[-1])
+    atr = float(analyse(state.closed_bars("4h"), "4h", {}, GOLD.costs).context.v.atr[-1])
     assert float(moved.stop) == pytest.approx(3000 + way * (40 - 3 * atr), abs=0.02) and moved.moved_ts == ts + H4
     assert any("the stop moved to" in n["text"] for n in w.e.notices)
     count = len(w.e.notices)
@@ -201,7 +223,7 @@ def test_a_pause_is_replayed_with_the_stop_moving_between_the_missed_candles(w, 
     if dip is None:
         assert row["status"] == "OPEN" and D(row["stop"]) > 3000 and row["moved_ts"] == ts + 2 * H4
         return
-    stop = 3040 - 3 * float(analyse(state.closed_bars("4h")[:-1], "4h").context.v.atr[-1])
+    stop = 3040 - 3 * float(analyse(state.closed_bars("4h")[:-1], "4h", {}, GOLD.costs).context.v.atr[-1])
     hit = dip < stop
     assert (row["status"], row["closed_ts"]) == (("CLOSED", when + MINUTE) if hit else ("OPEN", None))
 
@@ -261,6 +283,7 @@ def test_a_database_from_the_first_version_opens_and_keeps_its_trades(tmp_path):
         db = connect(path)
         [t] = paper.PaperBroker(db, None).open_trades()
         assert (t.entry, t.target, t.trail, t.best, t.moved_ts) == (D(3000), D(3020), 0.0, 0, 0)
+        assert (t.half, t.half_ts, t.banked_gross, t.open_risk, t.score) == (None, 0, 0, D(5), None)
         db.close()
 
 
@@ -272,7 +295,7 @@ def test_the_gate_judges_a_trade_without_a_target():
 
 
 # --- paper trades that open by themselves -----------------------------------------------------------------
-def ready(world, strategy="trend_follow", timeframe="4h", late=0):
+def ready(world, strategy="smart_breakout", timeframe="4h", late=0):
     world.do("ADD_ENTRY", ledger="PRACTICE", kind="DEPOSIT", amount="10000")
     world.price("DEMO-GOLD", 3000)
     made = world.now - late
@@ -297,7 +320,7 @@ def test_an_allowed_signal_is_taken_once_and_only_when_switched_on(w):  # noqa: 
         w.advance(1000)
         w.price("DEMO-GOLD", 3000)
         w.e.tick(w.now)
-    assert trades(w) == 1 and [n for n in w.e.notices if "opened by itself: Trend follow" in n["text"]]
+    assert trades(w) == 1 and [n for n in w.e.notices if "opened by itself: Smart breakout" in n["text"]]
     # Another signal of the same idea waits until the first trade is finished, as in the tests.
     w.e.setups["b"] = replace(w.e.setups["a"], id="b", created_ts=w.now)
     w.e._auto_trade(w.now)
@@ -307,7 +330,7 @@ def test_an_allowed_signal_is_taken_once_and_only_when_switched_on(w):  # noqa: 
 
 @pytest.mark.parametrize("why", ["late", "idea that did not pass", "stop switch", "no money"])
 def test_a_signal_is_not_taken_by_itself(w, why):  # noqa: F811
-    idea = ("squeeze_breakout", "1h") if why.startswith("idea") else ("trend_follow", "4h")
+    idea = ("squeeze_breakout", "1h") if why.startswith("idea") else ("smart_breakout", "4h")
     ready(w, *idea, late=H4 // 4 + 1 if why == "late" else 0)
     w.do("UPDATE_SETTINGS", changes={"auto_paper": True, "kill_switch": why == "stop switch"})
     if why == "no money":
@@ -333,9 +356,16 @@ def test_a_failure_while_opening_by_itself_leaves_nothing_behind(w, monkeypatch)
 CHEAP = replace(GOLD.costs, fee_bps=D("0.1"), assumed_spread=D("0.01"), slippage=D(0))
 
 
+@pytest.fixture
+def easy(monkeypatch):
+    """The scorer likes every breakout it can judge."""
+    model = {**score.model(), "threshold": 0.0}
+    monkeypatch.setattr(score, "model", lambda: model)
+
+
 def planned(bars, timeframe="4h", costs=GOLD.costs):
-    a = analyse(bars, timeframe)
-    return a, {p["id"]: p for p in plan.plans(a, costs)}
+    a = analyse(bars, timeframe, same_view(bars, TIMEFRAMES[timeframe]), costs)
+    return a, {p["id"]: p for p in plan.plans(a, replace(GOLD, costs=costs))}
 
 
 def test_the_chart_shows_exactly_the_levels_that_would_trade():
@@ -352,7 +382,7 @@ def test_the_chart_shows_exactly_the_levels_that_would_trade():
                 close = level["price"] + way * past
                 last = bars[-1]
                 bar = Bar(last.ts + H4, last.close, max(last.close, close), min(last.close, close), close, 1.0)
-                after = trend_follow(backtest.make_context([*bars, bar], "4h"), Params())
+                after = trend_any(backtest.make_context([*bars, bar], "4h"), Params())
                 fired = [s for s in after if s.index == 400]
                 assert [s.side for s in fired] == ([level["side"]] if past > 0 else [])
             assert level["target"] is None and way * (level["price"] - level["stop"]) == pytest.approx(
@@ -453,7 +483,11 @@ def test_which_sweep_level_still_counts(up, events, text, price):
     way, p = (1 if up else -1), Params()
     stop = price and price - way * (0.25 * p.stop_atr + 0.25) * 4.0
     side = Side.LONG if up else Side.SHORT
-    want = [{"side": side, "price": price, "stop": stop, "target": price + p.reward * (price - stop)}] if price else []
+    want = (
+        [{"side": side, "price": price, "stop": stop, "target": price + p.reward * (price - stop), "half": None}]
+        if price
+        else []
+    )
     assert levels == want
     young = by_hand(events, slow=(1.0, np.nan))
     assert plan._sweep(young, 4.0) == ("It needs more candles first.", [])
@@ -477,8 +511,8 @@ def test_the_squeeze_levels_by_hand(ranks, quiet):
     gap, r = Params().stop_atr * 4.0, Params().reward
     assert text == "The market is quiet. Waiting for a candle to close outside the bands."
     assert levels == [
-        {"side": Side.LONG, "price": 110.0, "stop": 110.0 - gap, "target": 110.0 + r * gap},
-        {"side": Side.SHORT, "price": 90.0, "stop": 90.0 + gap, "target": 90.0 - r * gap},
+        {"side": Side.LONG, "price": 110.0, "stop": 110.0 - gap, "target": 110.0 + r * gap, "half": None},
+        {"side": Side.SHORT, "price": 90.0, "stop": 90.0 + gap, "target": 90.0 - r * gap, "half": None},
     ]
 
 
@@ -498,19 +532,22 @@ def test_everything_the_chart_is_told_matches_the_simulator():
         ctx = a.context
         for s in STRATEGIES.values():
             p = found[s.id]
-            params = Params(TREND_ATR, 0.0) if s.id == "trend_follow" else Params()
+            params = Params(STOP_ATR, 0.0) if s.scored else Params()
             signals = s.signals(ctx, params)
             trades = backtest.simulate(ctx, signals, CHEAP, keep_open=True)
             rows = [
                 {"side": t.side, "from": int(ctx.s.ts[t.entry_index]), "to": int(ctx.s.ts[t.exit_index]),
-                 "entry": t.entry, "exit": t.exit, "stop": t.stop, "r": t.r, "reason": t.reason}
+                 "entry": t.entry, "exit": t.exit, "stop": t.stop, "r": t.r, "reason": t.reason,
+                 "half_ts": None if t.half_index is None else int(ctx.s.ts[t.half_index])}
                 for t in trades
             ]  # fmt: skip
             still = rows.pop() if rows and rows[-1]["reason"] == "OPEN" else None
             assert (p["trades"], p["running"]) == (rows[-60:], still)
             assert p["score"] == plan.score([r["r"] for r in rows])
             assert (p["id"], p["name"], p["idea"], p["fits"], p["timeframes"]) == (s.id, s.name, s.idea, True, s.timeframes)
-            assert p["since"] == int(ctx.s.ts[0]) and p["long_check"] == plan.long_check()["ideas"][f"{s.id}|4h"]
+            assert p["since"] == int(ctx.s.ts[49 if s.scored else 0]) and p["long_check"] == plan.checked(
+                s.id, replace(GOLD, costs=CHEAP)
+            )
             if still:
                 assert (p["text"], p["levels"], p["signal"]) == ("In a trade now, by its own rule.", [], False)
             elif signals and signals[-1].index == len(ctx.s) - 1:
@@ -518,30 +555,40 @@ def test_everything_the_chart_is_told_matches_the_simulator():
                 word, close = ("buy" if x.side is Side.LONG else "sell"), float(ctx.s.close[-1])
                 assert p["text"] == f"It gave a {word} signal when the last candle closed." and p["signal"]
                 target = close + x.reward * (close - x.stop) if x.reward else None
-                assert p["levels"] == [{"side": x.side, "price": close, "stop": x.stop, "target": target}]
+                assert p["levels"] == [
+                    {
+                        "side": x.side,
+                        "price": close,
+                        "stop": x.stop,
+                        "target": target,
+                        "half": close + x.half * (close - x.stop) if x.half else None,
+                    }
+                ]
             told.add((s.id, bool(still)))
-    assert len(told) == 6
+    assert len(told) == 8
     # A market that has not moved at all has no usual candle size, so there is no stop to show.
     still_market = [Bar(i * H4, 100.0, 100.0, 100.0, 100.0, 1.0) for i in range(200)]
     _, found = planned(still_market)
     assert {(p["text"], bool(p["levels"])) for p in found.values()} == {("It needs more candles first.", False)}
-    a, found = planned(random_bars(TREND_BARS - 1, 1, step=H4))
-    assert (found["trend_follow"]["text"], found["trend_follow"]["levels"]) == ("It needs 20 days of candles first.", [])
-    _, found = planned(random_bars(TREND_BARS, 1, step=H4))
-    assert found["trend_follow"]["text"] == "Waiting for a candle to close outside the 20-day range."
+    few = random_bars(60, 1, step=H4)
+    assert analyse(few[1:], "4h", {}, GOLD.costs) is None, "60 candles are the least the chart needs"
+    _, found = planned(few)
+    assert found["trend_follow"]["text"] == "Waiting for a candle to close outside the range of the last 55 candles."
 
 
 @pytest.mark.parametrize("way", [1, -1])
-def test_a_fresh_sell_or_buy_is_told_with_its_own_stop(way):
+def test_a_fresh_sell_or_buy_is_told_with_its_own_stop(way, easy):
     a, p = planned(flat_then(100 + 1.2 * way))
     word, side = ("buy", Side.LONG) if way == 1 else ("sell", Side.SHORT)
     t = p["trend_follow"]
     assert t["text"] == f"It gave a {word} signal when the last candle closed."
     close = 100 + 1.2 * way
-    assert t["levels"] == [{"side": side, "price": close, "stop": close - way * 3 * a.context.v.atr[-1], "target": None}]
+    assert t["levels"] == [
+        {"side": side, "price": close, "stop": close - way * 3 * a.context.v.atr[-1], "target": None, "half": None}
+    ]
 
 
-def test_a_fresh_signal_a_running_trade_and_the_score():
+def test_a_fresh_signal_a_running_trade_and_the_score(easy):
     _, p = planned(flat_then(101.2))
     t = p["trend_follow"]
     assert t["signal"] and "buy signal" in t["text"] and [x["price"] for x in t["levels"]] == [101.2]
@@ -554,10 +601,12 @@ def test_a_fresh_signal_a_running_trade_and_the_score():
     s, r = t["score"], [x["r"] for x in t["trades"]]
     assert s["trades"] == len(r) == s["wins"] + s["losses"] and s["total_r"] == pytest.approx(sum(r))
     assert s["win_rate"] == pytest.approx(np.mean(np.array(r) > 0)) and s["average_win"] > 0 >= s["average_loss"]
-    assert p["trend_follow"]["auto"] and not p["squeeze_breakout"]["auto"]
+    assert not any(x["auto"] for x in p.values()), "nothing earns at OKX gold fees"
+    _, p = planned(random_bars(900, 3, step=H4), costs=INSTRUMENTS["XAUUSD"].costs)
+    assert [k for k, x in p.items() if x["auto"]] == ["smart_breakout", "trend_follow"]
     _, p = planned(random_bars(900, 3), "15m")
     assert p["trend_follow"] == {
-        "id": "trend_follow", "name": TREND.name, "idea": TREND.idea, "fits": False, "timeframes": ("4h",)
+        "id": "trend_follow", "name": TREND.name, "idea": TREND.idea, "fits": False, "timeframes": ("1h", "2h", "3h", "4h")
     }  # fmt: skip
 
 
@@ -568,21 +617,27 @@ def test_the_plan_is_worked_out_once_per_candle(w, monkeypatch):  # noqa: F811
     assert w.e.plans("DEMO-GOLD", "1h") is first and len(calls) == 1
     assert w.e.plans("XAU-PERP", "1h") == [] and views.plan(w.e, "XAU-PERP", "1h")["ideas"] == []
     body = json.loads(json.dumps(views.plan(w.e, "DEMO-GOLD", "1h")))
-    assert [i["research"] for i in body["ideas"]] == ["NOT_TESTED"] * 3
+    assert [i["research"] for i in body["ideas"]] == ["NOT_TESTED"] * 4
 
 
 def test_the_long_check_is_complete_and_honest():
     check = plan.long_check()
-    wanted = {f"{s.id}|{t}" for s in STRATEGIES.values() for t in s.timeframes if t != "15m"}
-    assert set(check["ideas"]) == wanted
+    assert set(check["ideas"]) == set(STRATEGIES)
     for name, x in check["ideas"].items():
-        groups = x["groups"].values()
-        assert sum(g["trades"] for g in groups) == x["all"]["trades"], name
-        assert x["all"]["low"] < x["all"]["mean_r"] < x["all"]["high"] and 0 <= x["markets_up"] <= x["markets"] == 13
-        w_, a = x["all"]["win_rate"], x["all"]
-        assert w_ * a["average_win"] + (1 - w_) * a["average_loss"] == pytest.approx(a["mean_r"], abs=1e-3), name
-    assert [n for n in check["ideas"] if plan.earned(*n.split("|"))] == ["trend_follow|4h"]
-    assert not plan.earned("trend_follow", "1h")
+        g, a = x["groups"], x["all"]
+        assert g["gold_broker"]["trades"] + g["crypto"]["trades"] == a["trades"] == sum(y["trades"] for y in x["years"])
+        assert (
+            a["trades"] == sum(y["trades"] for y in x["sides"].values()) == sum(y["trades"] for y in x["timeframes"].values())
+        )
+        assert set(x["timeframes"]) == set(STRATEGIES[name].timeframes) and a["low"] < a["mean_r"] < a["high"]
+        won = a["win_rate"]
+        assert won * a["average_win"] + (1 - won) * a["average_loss"] == pytest.approx(a["mean_r"], abs=1e-3), name
+        assert bool(x["results"]) is STRATEGIES[name].scored
+    market = {k: INSTRUMENTS[k] for k in ("XAUUSD", "XAU-PERP", "BTC-PERP", "ETH-PERP")}
+    paying = {(s, k) for s in STRATEGIES for k, i in market.items() if plan.earned(s, i)}
+    assert paying == {(s, k) for s in ("smart_breakout", "trend_follow") for k in ("XAUUSD", "BTC-PERP", "ETH-PERP")}
+    assert "results" not in plan.checked("smart_breakout", GOLD) and plan.checked("trend_follow", GOLD)["group"] == "gold_okx"
+    assert plan.market_group(gold_at_broker_costs()) == "gold_broker"
 
 
 # --- candles kept between two starts ----------------------------------------------------------------------

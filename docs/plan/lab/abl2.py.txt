@@ -1,0 +1,25 @@
+from wf import *
+from concurrent.futures import ThreadPoolExecutor
+X,Y,m=load(); col=6+np.arange(7); names=list(EX); simple=list(range(25,len(F))); simple2=[i for i in simple if not any(q in F[i] for q in("hour","weekday"))]
+own=simple+[F.index(q) for q in("dist_1d","dist_4h","slope_1d","slope_4h")]
+V={(f,l):(c,l) for f,c in (("all",None),("simple",simple),("simple no hour",simple2),("simple+big frames",own)) for l in ("main","half5","t1")}
+def go(k): c,l=V[k]; y=Y[:,6+names.index(l)]>0; return k,np.nan_to_num(walk(X,Y,m,c,y=y),nan=-1)
+with ThreadPoolExecutor(4) as e: R=dict(e.map(go,V))
+import pickle; pickle.dump(R,open('R.pkl','wb')); B={}
+for mk in ("XAUUSD",)+CRY:
+    for tf in TFS: b=bars(raw(mk,0,END(mk)),tf); B[mk,tf]=(b,atr(b[:,2],b[:,3],b[:,4]))
+K=EX['main']; kt=EX['trail']
+def seq(P,mk,q,N,kw,tfs=("1h","2h","3h","4h")):
+    A=[]
+    for tf in tfs:
+        r=trade(P,Y,m,mk,tf,N,q,*B[mk,tf],**kw); 
+        if len(r): A.append(r)
+    return np.concatenate(A) if A else np.zeros((0,7))
+for k,P in R.items():
+    s=f"{k[0]:18}{k[1]:6}"
+    for g,ms in (("gold",("XAUUSD",)),("crypto",CRY)):
+        z=np.isin(m,ms)&(P>0)&(Y[:,3]>=60); 
+        for share in (.7,.85):
+            q=np.quantile(P[z],share); t=np.concatenate([seq(P,mk,q,N,K) for mk in ms for N in (20,55,120)]); u=np.concatenate([seq(P,mk,q,N,kt) for mk in ms for N in (20,55,120)])
+            x=t[:,1]; md=np.median(t[:,0]); s+=f" | {g} top{1-share:.0%} p>{q:.2f} n{len(x)} {np.mean(x>0):.0%} {x.mean():+.3f} ({x[t[:,0]<md].mean():+.2f}/{x[t[:,0]>=md].mean():+.2f}) trail {np.mean(u[:,1]>0):.0%} {u[:,1].mean():+.2f}"
+    print(s)

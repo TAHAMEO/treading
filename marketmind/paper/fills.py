@@ -25,14 +25,19 @@ def exit_on_range[T: (float, Decimal)](
     if is_long:
         if low - half_spread <= stop:
             return min(stop, first - half_spread) - slippage, "STOP"
-        if target is not None and high - half_spread >= target:
+        if target is not None and reached(is_long, target, high, low, half_spread):
             return target, "TARGET"
         return None
     if high + half_spread >= stop:
         return max(stop, first + half_spread) + slippage, "STOP"
-    if target is not None and low + half_spread <= target:
+    if target is not None and reached(is_long, target, high, low, half_spread):
         return target, "TARGET"
     return None
+
+
+def reached[T: (float, Decimal)](is_long: bool, price: T, high: T, low: T, half_spread: T) -> bool:
+    """Whether a resting order at a better price would have been filled."""
+    return high - half_spread >= price if is_long else low + half_spread <= price
 
 
 def moved_stop[T: (float, Decimal)](is_long: bool, stop: T, best: T, gap: T) -> T:

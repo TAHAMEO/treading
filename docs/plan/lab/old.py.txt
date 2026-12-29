@@ -1,0 +1,30 @@
+import sys; sys.path.insert(0,'/home/user/treading')
+from wf import *
+from marketmind.research import backtest as BT; from marketmind.core.types import Bar; from marketmind.strategy.signals import squeeze_breakout,band_breakout,sweep_with_trend,sweep_any,Params
+KW=dict(part=.5,be=True,tgt=1)
+def one(j):
+    mk,tf=j; x=raw(mk,0,END(mk)); b=bars(x,tf); ctx=BT.make_context([Bar(int(r[0]),*map(float,r[1:6])) for r in b],tf) if tf in("15m","1h","4h") else None
+    o,h,l,c=b[:,1],b[:,2],b[:,3],b[:,4]; a=atr(h,l,c); G=feats(x,b[:,0]+TF[tf]*MIN); f,sl,sp,_,rel=COST[mk]; out=[]
+    for kind,fn in enumerate((band_breakout,sweep_any)):
+        S=fn(ctx,Params(2.5,1.)); S={q.index:q for q in S if q.index<len(c)-1}; i=np.array(sorted(S)); d=np.array([1 if S[k].side.name=='LONG' else -1 for k in i]); st=np.zeros(len(c)); st[i]=[abs(c[k]-S[k].stop) for k in i]; s=np.zeros(len(c),int); s[i]=d
+        if kind==1: st=np.maximum(st,1*np.nan_to_num(a))
+        r=run(b,a,s,st,mk,indep=True,**KW); R=np.full((len(c),2),np.nan); k=r[:,6].astype(int); R[k,0]=r[:,1]; R[k,1]=r[:,0]+r[:,5]*TF[tf]*MIN
+        old={q.index for q in (squeeze_breakout,sweep_with_trend)[kind](ctx,Params(2.5,1.))}
+        Q=[(v:=G[n][i])*(1 if n.startswith('adx') else d) for n in F[:25]]; H=(b[i,0]/3600000+TF[tf]/60)%24; w=ctx.v.bandwidth_rank[i]
+        Q+=[w,st[i]/a[i],d*(c[i]-o[i])/a[i],np.where(d>0,c[i]-l[i],h[i]-c[i])/(h[i]-l[i]+1e-12),((2*sl+sp)*(c[i] if rel else 1)+2*c[i]*f/1e4)/st[i],np.sin(H/24*6.283),np.cos(H/24*6.283),d*(c[i]-c[np.maximum(i-5,0)])/a[i],np.full(len(i),TF[tf])]
+        out.append((kind,np.column_stack(Q),np.column_stack([b[i,0]+TF[tf]*MIN,d,R[i,1],R[i,0],np.full(len(i),TF[tf]),[q in old for q in i]]),np.array([mk]*len(i))))
+    return out
+if __name__=="__main__":
+    J=[(mk,tf) for mk in ("XAUUSD","XAGUSD","BTCUSDT","ETHUSDT") for tf in ("15m","1h","4h")]
+    with ProcessPoolExecutor(3) as p: A=[q for z in p.map(one,J) for q in z]
+    for kind,nm in enumerate(("bands","sweep")):
+        X=np.concatenate([q[1] for q in A if q[0]==kind]); Y=np.concatenate([q[2] for q in A if q[0]==kind]); m=np.concatenate([q[3] for q in A if q[0]==kind]); X=np.where(np.isfinite(X),np.clip(X,-50,2000),np.nan); ok=np.isfinite(Y[:,3]); P=np.full(len(Y),np.nan); w=np.ones(len(Y))
+        for t in set(Y[:,4]): w[Y[:,4]==t]/=(Y[:,4]==t).mean()
+        for yr in range(2012,2022):
+            tr=ok&(Y[:,2]<at(yr)); te=ok&(Y[:,0]>=at(yr))&(Y[:,0]<at(yr+1))
+            if tr.sum()>1000 and te.sum(): P[te]=fit(X[tr],Y[tr,3]>0,w[tr]).predict_proba(X[te])[:,1]
+        k=np.isfinite(P); print(nm,"AUC",round(float(roc_auc_score(Y[k,3]>0,P[k])),3))
+        for tf in ("15m","1h","4h"):
+            for g,z0 in (("gold",m=="XAUUSD"),("crypto",np.isin(m,CRY))):
+                z=k&z0&(Y[:,4]==TF[tf]); q=np.quantile(P[z],[2/3,.9]); f=lambda u:f"{np.mean(Y[u,3]>0):.0%}{Y[u,3].mean():+.3f}({u.sum()})"
+                print("  ",tf,g,"all",f(z),"| old filter",f(z&(Y[:,5]>0)),"| top third",f(z&(P>=q[0])),"| top tenth",f(z&(P>=q[1])),"| p>.68",f(z&(P>=.68)) if (z&(P>=.68)).sum()>5 else "-")

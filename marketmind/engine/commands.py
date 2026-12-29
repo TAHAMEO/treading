@@ -108,7 +108,7 @@ class History(Payload):
 class Study(Payload):
     symbol: Symbol
     strategy: str = Field(max_length=40)
-    timeframe: Literal["15m", "1h", "4h"]
+    timeframe: Literal["15m", "1h", "2h", "3h", "4h"]
     cost_symbol: Symbol
 
 
@@ -195,6 +195,10 @@ class Commands:
             raise Refused("Use the news confirmation button for this.")
         before = self.e.settings
         self._save(p.changes)
+        if before.gold_costs != self.e.settings.gold_costs:
+            if any(t.symbol == "XAU-PERP" for t in self.e.broker.open_trades()):
+                raise Refused("Close your open gold trade first. Its costs cannot change halfway.")
+            self.e.apply_costs()
         if any(k.startswith("mt5") and getattr(before, k) != getattr(self.e.settings, k) for k in p.changes):
             self.e.restart_mt5()
         return {}

@@ -42,6 +42,8 @@ GOOD_MESSAGES = {
     "DAILY_LOSS": "Today's result is +0.00. The daily loss limit is 200.00.",
     "OPEN_RISK": "Total open risk would be 49.99 against a limit of 200.00.",
     "OPEN_TRADES": "0 of 3 trades are open.",
+    "DRAWDOWN": "The account is 0.0% below its best. Trading stops at 10%.",
+    "RELATED_MARKET": "No related market has a trade in this direction.",
 }
 BAD_MESSAGES = [
     "disk full",
@@ -64,6 +66,8 @@ BAD_MESSAGES = [
     "Today's loss of 200.00 reached your daily limit of 200.00.",
     "Total open risk would be 239.99 against a limit of 200.00.",
     "3 of 3 trades are open.",
+    "The account is 10.0% below its best. Look at it in Settings before you go on.",
+    "Ether perpetual already has a trade in this direction, and the two move together.",
 ]
 
 
@@ -101,6 +105,15 @@ def test_other_messages():
     )
     no_price = {c.code: c.message for c in evaluate(good_input(quote=None)).checks}
     assert no_price["COST_SHARE"] == "Cannot check without a live price."
+
+
+def test_fall_from_the_best_edges():
+    assert "DRAWDOWN" not in failed(peak_equity=D("11111.1")) and "DRAWDOWN" in failed(peak_equity=D("11111.2"))
+    assert message("DRAWDOWN", peak_equity=D(9_000)) == "The account is 0.0% below its best. Trading stops at 10%."
+    for odd in (D(0), D(-1), D("NaN"), D("Infinity")):
+        assert message("DRAWDOWN", peak_equity=odd) == "The paper account is empty."
+    wide = S.model_copy(update={"max_drawdown_pct": D(20), "one_per_group": False})
+    assert failed(settings=wide, peak_equity=D(12_000), related_trade="Ether perpetual") == set()
 
 
 def test_weekend_message():
@@ -267,7 +280,7 @@ def test_an_opened_trade_keeps_every_detail(desk):
     [t] = desk.open_trades()
     assert t == PaperTrade(
         tid, LedgerName.PAPER, "XAU-PERP", "own", "15m", Side.LONG, D(1502), D("1.502"), D("3000.2"), D(2970), D(3060),
-        size.loss_at_stop, WED, WED, WED + HOUR, 0.0, D("3000.1"), WED,
+        size.loss_at_stop, WED, WED, WED + HOUR, 0.0, D("3000.1"), WED, open_risk=size.loss_at_stop,
     )  # fmt: skip
     row = desk.db.execute("SELECT status, reason, evidence FROM trades").fetchone()
     assert (row["status"], row["reason"], json.loads(row["evidence"])) == ("OPEN", "my reason", {"a": 1})
@@ -361,7 +374,6 @@ def test_time_limit_edge():
 
 def test_ledger_and_instrument_of_a_trade():
     assert broker.ledger_for(DEMO) is LedgerName.PRACTICE and broker.ledger_for(PERP) is LedgerName.PAPER
-    assert broker.instrument_of(LONG) is PERP
 
 
 @pytest.fixture

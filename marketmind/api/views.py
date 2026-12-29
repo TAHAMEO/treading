@@ -21,12 +21,15 @@ from marketmind.core.instruments import INSTRUMENTS
 from marketmind.core.logs import RECENT, redact
 from marketmind.core.types import TIMEFRAMES, Side
 from marketmind.data import cftc, history
+from marketmind.engine import insight
 from marketmind.engine import plan as plans
 from marketmind.engine.app import Engine
 from marketmind.engine.market import CHANNEL_NAMES
 from marketmind.evidence.readings import combine
+from marketmind.features.indicators import INDICATORS
 from marketmind.ledger.ledger import LedgerName
 from marketmind.paper import broker
+from marketmind.research import indicators as lab
 from marketmind.risk.sizing import size_position
 from marketmind.strategy.signals import STRATEGIES
 
@@ -135,6 +138,43 @@ def plan(e: Engine, symbol: str, timeframe: str) -> dict[str, Any]:
     return page({"symbol": symbol, "timeframe": timeframe, "ideas": ideas})
 
 
+def indicators(e: Engine, symbol: str, timeframe: str) -> dict[str, Any]:
+    """What all twenty indicators say on one chart, what following them did there, and what it did over many years."""
+    seen = e.insight(symbol, timeframe)
+    check = lab.check()
+    inst = e.states[symbol].inst
+    a = e.analysis(symbol, timeframe)
+    return page(
+        {
+            "symbol": symbol, "timeframe": timeframe, "group": "gold" if inst.is_gold else "crypto", "check": check,
+            "since": int(a.context.s.ts[0]) if a else None, "costs": inst.costs.name, "rows": seen.rows if seen else [],
+            "about": [{k: getattr(i, k) for k in ("id", "name", "kind", "what", "signal")} for i in INDICATORS.values()],
+        }
+    )  # fmt: skip
+
+
+FRAME_NAMES = tuple(t for t in TIMEFRAMES if t != "1m")
+
+
+def frames(e: Engine, symbol: str) -> dict[str, Any]:
+    """Every candle length of one market in one table."""
+    now, rows = now_ms(), []
+    for name in FRAME_NAMES:
+        status, text = e.states[symbol].bars_status(name, now)
+        seen = e.insight(symbol, name)
+        breaks = [p["last_break"] for p in e.plans(symbol, name) if p.get("last_break")]
+        rows.append(
+            {"timeframe": name, "status": status, "text": text, **(seen.frame if seen else {"trend": 0}),
+             "ready": seen is not None, "last_break": breaks[0] if breaks else None}
+        )  # fmt: skip
+    ready = [r for r in rows if r["ready"]]
+    return page({"symbol": symbol, "frames": rows, "agreement": insight.agreement(ready)})
+
+
+def expect(idea: str, risk_pct: Decimal) -> dict[str, Any]:
+    return page(insight.expect(idea, float(risk_pct)))
+
+
 def live(e: Engine, symbol: str, since_trade: int) -> dict[str, Any]:
     now = now_ms()
     state = e.states[symbol]
@@ -234,7 +274,7 @@ def setups(e: Engine) -> dict[str, Any]:
                 "checks": [asdict(c) for c in g.checks], "live_entry": g.entry,
                 "size": asdict(g.size) if g.size and g.size.ok else None,
                 "research": verdicts.get(f"{s.symbol}|{s.strategy}|{s.timeframe}", "NOT_TESTED"),
-                "long_check": plans.long_check()["ideas"].get(f"{s.strategy}|{s.timeframe}"), "taken": e.taken(s),
+                "long_check": plans.checked(s.strategy, e.states[s.symbol].inst), "taken": e.taken(s),
                 "groups": combine(readings), "readings": [asdict(r) for r in readings],
             }
         )  # fmt: skip

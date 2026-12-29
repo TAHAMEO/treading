@@ -13,12 +13,13 @@ from typing import Any
 
 import numpy as np
 
-from marketmind.core.instruments import CostModel
+from marketmind.core.instruments import Instrument
 from marketmind.core.types import Side
 from marketmind.engine.analysis import Analysis
 from marketmind.features.volatility import SQUEEZE_RANK
 from marketmind.research import backtest
-from marketmind.strategy.signals import STRATEGIES, TREND_ATR, TREND_BARS, Params
+from marketmind.strategy import score as scorer
+from marketmind.strategy.signals import HALF_AT, RANGE_BARS, STOP_ATR, STRATEGIES, Params, breakouts
 
 LONG_CHECK = Path(backtest.__file__).with_name("long_check.json")
 SHOWN_TRADES = 60
@@ -30,10 +31,23 @@ def long_check() -> dict[str, Any]:
     return result
 
 
-def earned(strategy: str, timeframe: str) -> bool:
-    """Whether the long check left the idea ahead even at the low end of its likely range."""
-    found = long_check()["ideas"].get(f"{strategy}|{timeframe}")
-    return bool(found and found["all"]["low"] > 0)
+def market_group(inst: Instrument) -> str:
+    """Which part of the long check speaks for a market. Gold depends on whose costs are paid."""
+    if not inst.is_gold:
+        return "crypto"
+    return "gold_okx" if inst.costs.fee_bps >= 2 else "gold_broker"
+
+
+def checked(strategy: str, inst: Instrument) -> dict[str, Any]:
+    """The long check of an idea, without its long list of single results."""
+    found = {k: v for k, v in long_check()["ideas"][strategy].items() if k != "results"}
+    return {**found, "group": market_group(inst)}
+
+
+def earned(strategy: str, inst: Instrument) -> bool:
+    """Whether the long check left the idea ahead even at the low end of its range, and ahead at this market's costs."""
+    found = long_check()["ideas"][strategy]
+    return bool(found["all"]["low"] > 0 and found["groups"][market_group(inst)]["mean_r"] > 0)
 
 
 def score(r: Sequence[float]) -> dict[str, float | int | None]:
@@ -48,19 +62,46 @@ def score(r: Sequence[float]) -> dict[str, float | int | None]:
     }  # fmt: skip
 
 
-def _level(side: Side, price: float, stop: float, reward: float) -> dict[str, Any]:
-    target = price + reward * (price - stop) if reward else None
-    return {"side": side, "price": price, "stop": stop, "target": target}
+def _level(side: Side, price: float, stop: float, reward: float, half: float = 0.0) -> dict[str, Any]:
+    return {
+        "side": side, "price": price, "stop": stop,
+        "target": price + reward * (price - stop) if reward else None,
+        "half": price + half * (price - stop) if half else None,
+    }  # fmt: skip
+
+
+def _range(a: Analysis, atr: float, half: float) -> tuple[str, list[dict[str, Any]]]:
+    s = a.context.s
+    high, low = float(s.high[-RANGE_BARS:].max()), float(s.low[-RANGE_BARS:].min())
+    gap = STOP_ATR * atr
+    levels = [_level(Side.LONG, high, high - gap, 0.0, half), _level(Side.SHORT, low, low + gap, 0.0, half)]
+    return f"Waiting for a candle to close outside the range of the last {RANGE_BARS} candles.", levels
+
+
+def _smart(a: Analysis, atr: float) -> tuple[str, list[dict[str, Any]]]:
+    return _range(a, atr, HALF_AT)
 
 
 def _trend(a: Analysis, atr: float) -> tuple[str, list[dict[str, Any]]]:
-    s = a.context.s
-    if len(s) < TREND_BARS:
-        return "It needs 20 days of candles first.", []
-    high, low = float(s.high[-TREND_BARS:].max()), float(s.low[-TREND_BARS:].min())
-    gap = TREND_ATR * atr
-    levels = [_level(Side.LONG, high, high - gap, 0.0), _level(Side.SHORT, low, low + gap, 0.0)]
-    return "Waiting for a candle to close outside the 20-day range.", levels
+    return _range(a, atr, 0.0)
+
+
+def _last_break(a: Analysis) -> dict[str, Any] | None:
+    """The newest breakout and what the scorer said about it, taken or not."""
+    found = breakouts(a.context)
+    if not found or not found[-1].known:
+        return None
+    b = found[-1]
+    limit = scorer.model()["threshold"]
+    return {
+        "ts": int(a.context.s.ts[b.index]) + a.context.timeframe_ms, "side": b.side, "score": b.score, "needed": limit,
+        "liked": b.score >= limit, "price": float(a.context.s.close[b.index]), "reasons": scorer.reasons(b.numbers),
+    }  # fmt: skip
+
+
+def frame_votes(a: Analysis) -> dict[str, int]:
+    """Which way each voting timeframe pointed when the newest candle closed: 1 up, -1 down, 0 unknown."""
+    return {name: int(np.nan_to_num(v[-1])) for name, v in a.context.votes.items()}
 
 
 def _squeeze(a: Analysis, atr: float) -> tuple[str, list[dict[str, Any]]]:
@@ -95,11 +136,12 @@ def _sweep(a: Analysis, atr: float) -> tuple[str, list[dict[str, Any]]]:
     ]
 
 
-WAITING = {"trend_follow": _trend, "squeeze_breakout": _squeeze, "sweep_reversal": _sweep}
+WAITING = {"smart_breakout": _smart, "trend_follow": _trend, "squeeze_breakout": _squeeze, "sweep_reversal": _sweep}
 
 
-def plans(a: Analysis, costs: CostModel) -> list[dict[str, Any]]:
+def plans(a: Analysis, inst: Instrument) -> list[dict[str, Any]]:
     out = []
+    costs, newest = inst.costs, None
     ctx, atr = a.context, float(a.context.v.atr[-1])
     for s in STRATEGIES.values():
         if a.timeframe not in s.timeframes:
@@ -113,22 +155,27 @@ def plans(a: Analysis, costs: CostModel) -> list[dict[str, Any]]:
         fresh = signals[-1] if signals and signals[-1].index == len(ctx.s) - 1 and not running else None
         if fresh:
             text = f"It gave a {'buy' if fresh.side is Side.LONG else 'sell'} signal when the last candle closed."
-            levels = [_level(fresh.side, float(ctx.s.close[-1]), fresh.stop, fresh.reward)]
+            levels = [_level(fresh.side, float(ctx.s.close[-1]), fresh.stop, fresh.reward, fresh.half)]
         ts = ctx.s.ts
         rows = [
             {"side": t.side, "from": int(ts[t.entry_index]), "to": int(ts[t.exit_index]), "entry": t.entry, "exit": t.exit,
-             "stop": t.stop, "r": t.r, "reason": t.reason}
+             "stop": t.stop, "r": t.r, "reason": t.reason,
+             "half_ts": None if t.half_index is None else int(ts[t.half_index])}
             for t in [*results, *([running] if running else [])]
         ]  # fmt: skip
+        scored = s.scored
+        judged = np.flatnonzero(ctx.votes_known) if scored else np.arange(len(ts))
+        if scored and newest is None:
+            newest = _last_break(a)
         out.append(
             {
                 "id": s.id, "name": s.name, "idea": s.idea, "fits": True, "timeframes": s.timeframes,
                 "text": "In a trade now, by its own rule." if running else text, "levels": [] if running else levels,
                 "signal": fresh is not None,
                 "running": rows[-1] if running else None, "trades": rows[: len(results)][-SHOWN_TRADES:],
-                "score": score([t.r for t in results]), "since": int(ts[0]),
-                "auto": earned(s.id, a.timeframe),
-                "long_check": long_check()["ideas"].get(f"{s.id}|{a.timeframe}"),
+                "score": score([t.r for t in results]), "since": int(ts[judged[0]]) if len(judged) else None,
+                "auto": earned(s.id, inst), "last_break": newest if scored else None,
+                "long_check": checked(s.id, inst),
             }
         )  # fmt: skip
     return out

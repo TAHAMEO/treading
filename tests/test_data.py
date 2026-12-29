@@ -20,7 +20,7 @@ from marketmind.data import cftc, history, mt5_readonly, okx
 from marketmind.data.demo import DemoFeed
 from marketmind.data.okx import OkxError, OkxFeed, OkxRest, parse_liquidations
 from marketmind.data.recorder import Recorder
-from marketmind.engine.market import MarketState
+from marketmind.engine.market import BUILT_FROM, MarketState
 from marketmind.evidence.readings import CATEGORIES, combine
 from marketmind.research import backtest, batch, forecast, stats
 from marketmind.strategy import signals
@@ -209,7 +209,8 @@ ROW = {"time": 0, "open": 3000.0, "high": 3001.0, "low": 2999.0, "close": 3000.5
 
 
 class FakeTerminal:
-    TIMEFRAME_M1, TIMEFRAME_M5, TIMEFRAME_M15, TIMEFRAME_H1, TIMEFRAME_H4, TIMEFRAME_D1 = 1, 5, 15, 60, 240, 1440
+    TIMEFRAME_M1, TIMEFRAME_M5, TIMEFRAME_M15, TIMEFRAME_M30 = 1, 5, 15, 30
+    TIMEFRAME_H1, TIMEFRAME_H2, TIMEFRAME_H4, TIMEFRAME_D1 = 60, 120, 240, 1440
 
     def __init__(self, trade_allowed=False, symbol=True, login=True):
         self.trade_allowed, self.symbol, self.login = trade_allowed, symbol, login
@@ -278,8 +279,9 @@ def test_mt5_learns_the_broker_time_zone(monkeypatch):
     t.tick = SimpleNamespace(bid=3000.1, ask=3000.4, time_msc=START + two_hours + 1000)
     f.poll_tick(START + 1100)
     assert f.offset == two_hours and state.quote.ts == START + 1000
-    for name in TIMEFRAMES:
+    for name in (t for t in TIMEFRAMES if t not in BUILT_FROM):
         f.poll_bars(name, START)
+    assert set(state.bars) == set(TIMEFRAMES)
     assert state.bars["15m"][-1].ts == START and not state.bars["15m"][-1].closed
 
 

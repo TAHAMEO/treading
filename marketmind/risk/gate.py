@@ -14,7 +14,7 @@ from marketmind.core.clock import gold_market_open, utc_day
 from marketmind.core.instruments import Instrument
 from marketmind.core.settings import Settings
 from marketmind.core.types import Quote, Side, Verdict
-from marketmind.risk.sizing import SizeResult, size_position
+from marketmind.risk.sizing import ZERO, SizeResult, size_position
 
 log = logging.getLogger("marketmind.gate")
 MAX_QUOTE_AGE_MS = 15_000
@@ -38,6 +38,9 @@ class GateInput:
     day_start_equity: Decimal
     open_risk: Decimal
     open_trades: int
+    peak_equity: Decimal
+    related_trade: str
+    """The name of a related market that already has a trade the same way, or nothing."""
     events: tuple[tuple[int, str], ...]
 
 
@@ -212,6 +215,25 @@ def _count(g: GateInput) -> Outcome:
     return ok, f"{g.open_trades} of {g.settings.max_open_trades} trades are open."
 
 
+def _drawdown(g: GateInput) -> Outcome:
+    if not g.peak_equity.is_finite() or g.peak_equity <= 0:
+        return False, "The paper account is empty."
+    fall = max(ZERO, (g.peak_equity - g.equity) / g.peak_equity * 100)
+    limit = g.settings.max_drawdown_pct
+    if fall >= limit:
+        return (
+            False,
+            f"The account is {fall:.1f}% below its best. Look at it in Settings before you go on.",
+        )
+    return True, f"The account is {fall:.1f}% below its best. Trading stops at {limit:.0f}%."
+
+
+def _related(g: GateInput) -> Outcome:
+    if g.settings.one_per_group and g.related_trade:
+        return False, f"{g.related_trade} already has a trade in this direction, and the two move together."
+    return True, "No related market has a trade in this direction."
+
+
 CHECKS: tuple[tuple[int, str, str, Callable[[GateInput], Outcome]], ...] = (
     (10, "SYSTEM_HEALTH", "App health", _system),
     (20, "KILL_SWITCH", "Stop switch", _kill),
@@ -227,8 +249,10 @@ CHECKS: tuple[tuple[int, str, str, Callable[[GateInput], Outcome]], ...] = (
     (120, "POSITION_SIZE", "Position size", _sizing),
     (130, "TRADE_RISK", "Risk on this trade", _trade_risk),
     (140, "DAILY_LOSS", "Daily loss limit", _daily),
+    (145, "DRAWDOWN", "Fall from the best", _drawdown),
     (150, "OPEN_RISK", "Total open risk", _open_risk),
     (160, "OPEN_TRADES", "Number of trades", _count),
+    (170, "RELATED_MARKET", "Related markets", _related),
 )
 
 

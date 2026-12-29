@@ -1,0 +1,40 @@
+from lab import *
+from concurrent.futures import ProcessPoolExecutor
+import itertools,json,warnings; warnings.filterwarnings('ignore')
+END=dict(XAUUSD=at(2019),BTCUSDT=at(2022),ETHUSDT=at(2022))
+def daily(x,ts_close):
+    d=bars(x,"1d"); c=d[:,4]; a=atr(d[:,2],d[:,3],c); e=lambda n:ema(c,n); t=d[:,0]+TF["1d"]*MIN
+    k=np.searchsorted(t,ts_close,side="right")-1; f=lambda v:np.where(k>=0,v[np.maximum(k,0)],np.nan)
+    S=dict(d_ema50=np.sign(c-e(50)),d_ema200=np.sign(c-e(200)),d_50_200=np.sign(e(50)-e(200)),d_20_50=np.sign(e(20)-e(50)),d_mom60=np.sign(c-np.r_[np.full(60,np.nan),c[:-60]]))
+    S["d_all"]=np.where((S["d_ema200"]==S["d_20_50"])&(S["d_ema200"]==S["d_mom60"]),S["d_ema200"],0)
+    return {k_:np.nan_to_num(f(v)) for k_,v in S.items()}
+def one(j):
+    m,tf=j; x=raw(m,0,END[m]); b=bars(x,tf); o,h,l,c=b[:,1],b[:,2],b[:,3],b[:,4]; a=atr(h,l,c); D=daily(x,b[:,0]+TF[tf]*MIN); D["none"]=None; res=[]
+    r2,r3,r14=rsi(c,2),rsi(c,3),rsi(c,14); mid,s=sma(c,20),sd(c,20); m5=sma(c,5); ax=adx(h,l,c)[0]
+    dips=dict(rsi2_10=np.where(r2<10,1,np.where(r2>90,-1,0)),rsi2_5=np.where(r2<5,1,np.where(r2>95,-1,0)),rsi3_15=np.where(r3<15,1,np.where(r3>85,-1,0)),rsi14_35=np.where(r14<35,1,np.where(r14>65,-1,0)),band=np.where(c<mid-2*s,1,np.where(c>mid+2*s,-1,0)),low5=np.where(c<prev(roll(l,5,False)),1,np.where(c>prev(roll(h,5,True)),-1,0)))
+    ex=dict(sma5=dict(xl=c>m5,xs=c<m5),rsi65=dict(xl=r2>65,xs=r2<35),t1atr=dict(tgt=None,hold=30),mid20=dict(xl=c>mid,xs=c<mid))
+    def add(fam,name,r):
+        if len(r)<60: return
+        y=r[:,1]; md=np.median(r[:,0]); lo,_=boot(r,n=1000); L,S=y[r[:,2]>0],y[r[:,2]<0]
+        res.append((fam,m,tf,name,len(y),np.mean(y>0),y.mean(),lo,y[r[:,0]<md].mean(),y[r[:,0]>=md].mean(),L.mean() if len(L) else np.nan,S.mean() if len(S) else np.nan))
+    for (dn,dv),(en,ev),st,fl in itertools.product(dips.items(),ex.items(),(2.5,4.),("none","d_ema200","d_50_200","d_20_50","d_all")):
+        sg=dv if fl=="none" else np.where(D[fl]==dv,dv,0); kw=dict(ev)
+        if en=="t1atr": kw["tgt"]=1/st
+        add("dip",f"{dn}|{en}|stop{st}|{fl}",run(b,a,sg,st*a,m,**kw))
+    for N,fl,(en,kw) in itertools.product((20,55,120,240),("none","d_ema200","d_20_50","d_all","adx25"),dict(trail3=dict(trail=3),t1=dict(tgt=1),t05=dict(tgt=.5),half1=dict(part=.5,be=True,trail=3),trail5=dict(trail=5)).items()):
+        hi,lo=prev(roll(h,N,True)),prev(roll(l,N,False)); sg=np.where(c>hi,1,np.where(c<lo,-1,0))
+        if fl=="adx25": sg=np.where(ax>25,sg,0)
+        elif fl!="none": sg=np.where(D[fl]==sg,sg,0)
+        st=5. if en=="trail5" else 3.; add("break",f"N{N}|{en}|{fl}",run(b,a,sg,st*a,m,**kw))
+    return res
+if __name__=="__main__":
+    J=[(m,t) for t in ("30m","1h","2h","3h","4h","1d") for m in END]
+    with ProcessPoolExecutor(4) as p: R=[r for q in p.map(one,J) for r in q]
+    json.dump(R,open("s3.json","w")); print(len(R),"rules x market x timeframe")
+    for fam in ("dip","break"):
+        for m in END:
+            q=[r for r in R if r[0]==fam and r[1]==m]; print(f"\n{fam} {m}: {len(q)} tried; avg>0: {np.mean([r[6]>0 for r in q]):.0%}; low>0: {np.mean([r[7]>0 for r in q]):.0%}")
+            for tf in ("30m","1h","2h","3h","4h","1d"):
+                z=[r for r in q if r[2]==tf]; 
+                if z: print("  ",tf,"median avg R",round(float(np.median([r[6] for r in z])),3),"median win",f"{np.median([r[5] for r in z]):.0%}")
+            for r in sorted(q,key=lambda r:-r[7])[:9]: print("   ",r[2],r[3],r[4],f"win {r[5]:.0%} avg {r[6]:+.3f} low {r[7]:+.3f} halves {r[8]:+.2f}/{r[9]:+.2f} long {r[10]:+.2f} short {r[11]:+.2f}")

@@ -1,0 +1,25 @@
+from wf import *; import pickle
+X,Y,m=load(); P=pickle.load(open('R.pkl','rb'))[("simple no hour","half5")]; B={}; K=EX['main']
+for mk in ("XAUUSD",)+CRY:
+    for tf in TFS: b=bars(raw(mk,0,END(mk)),tf); B[mk,tf]=(b,atr(b[:,2],b[:,3],b[:,4]))
+def f(r): x=r[:,1]; return f"{np.mean(x>0):.0%}{x.mean():+.2f}({len(x)})" if len(x)>4 else "-"
+for thr in (.60,.61,.62,.63,.64):
+    print("p>=",thr)
+    for N in (20,55,120): print("  N",N," ".join(f"{tf}: gold {f(trade(P,Y,m,'XAUUSD',tf,N,thr,*B['XAUUSD',tf],**K))} crypto {f(np.concatenate([trade(P,Y,m,q,tf,N,thr,*B[q,tf],**K) for q in CRY]))};" for tf in TFS))
+def one_at_a_time(A):
+    A=np.concatenate(A); A=A[np.argsort(A[:,0],kind='stable')]; out=[]; free=0
+    for r in A:
+        if r[0]>=free: out.append(r); free=r[8]
+    return np.array(out)
+print("one trade at a time per market, 1h-4h")
+for thr in (.60,.62,.64):
+    for N in (20,55,120):
+        for g,ms in (("gold",("XAUUSD",)),("crypto",CRY)):
+            Q=[]
+            for q in ms:
+                A=[]
+                for tf in ("1h","2h","3h","4h"):
+                    r=trade(P,Y,m,q,tf,N,thr,*B[q,tf],**K); 
+                    if len(r): A.append(np.column_stack([r,np.full(len(r),TF[tf]),r[:,0]+r[:,5]*TF[tf]*MIN]))
+                Q.append(one_at_a_time(A))
+            show(f"{thr} N{N} {g}",np.concatenate(Q))

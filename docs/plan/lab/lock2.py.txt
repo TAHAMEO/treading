@@ -1,0 +1,10 @@
+from lock import *
+if __name__=="__main__":
+    mod=pickle.load(open('model_search.pkl','rb'))
+    with ProcessPoolExecutor(4) as p: C=dict(p.map(cand,MK)); D=list(p.map(jobfull,TRAIN)) if False else None
+    G=dict(MAIN=("XAUUSD",)+CRY,gold=("XAUUSD",),crypto=CRY,seven_others=[k for k in TRAIN if k not in CRY and k!="XAUUSD"],sp_dax=["SPXUSD","GRXEUR"])
+    R=rule(C,mod,.62,EX['half5']); U=rule(C,mod,0,EX['half5']); print("RULE C")
+    for g,ks in G.items():
+        r=np.concatenate([R[k] for k in ks]); show(g,r); print("      95% range",[round(float(q),3) for q in boot(r,(.025,.975))]); show("   no scorer",np.concatenate([U[k] for k in ks]))
+    for k in ("XAUUSD",)+CRY: r=R[k]; print(k,"by year"," ".join(f"{y}:{len(q)}/{np.mean(q[:,1]>0):.0%}/{q[:,1].mean():+.2f}" for y in range(2019,2027) if len(q:=r[(r[:,0]>=at(y))&(r[:,0]<at(y+1))])))
+    json.dump({k:v.tolist() for k,v in R.items()},open('lockedC.json','w'))

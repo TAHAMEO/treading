@@ -38,8 +38,12 @@ class Verdict(StrEnum):
 TIMEFRAMES: dict[str, int] = {
     "1m": 60_000,
     "5m": 300_000,
+    "10m": 600_000,
     "15m": 900_000,
+    "30m": 1_800_000,
     "1h": 3_600_000,
+    "2h": 7_200_000,
+    "3h": 10_800_000,
     "4h": 14_400_000,
     "1d": 86_400_000,
 }
@@ -101,6 +105,8 @@ class Setup:
     target: float | None
     reason: str
     trail: float = 0.0
+    half: float = 0.0
+    score: float | None = None
 
 
 @dataclass(frozen=True, slots=True)

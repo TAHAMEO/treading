@@ -83,7 +83,7 @@ def good_input(**changes) -> GateInput:
         now=WED, inst=PERP, settings=Settings(news_checked_day="2025-10-15"), system_errors=(),
         quote=Quote(D(3000), D("3000.1"), WED - 100), bars_ok=True, bars_note="", book_ok=True,
         side=Side.LONG, stop=D(2970), target=D(3060), expires_ts=WED + 1000, equity=D(10_000),
-        day_start_equity=D(10_000), open_risk=D(0), open_trades=0, events=(),
+        day_start_equity=D(10_000), open_risk=D(0), open_trades=0, peak_equity=D(10_000), related_trade="", events=(),
     )  # fmt: skip
     return replace(base, **changes)
 
@@ -92,7 +92,7 @@ def test_everything_in_order_is_eligible():
     r = evaluate(good_input())
     assert r.verdict is Verdict.ELIGIBLE, r.primary
     assert r.primary is None and r.size and r.size.ok and r.entry == D("3000.2")
-    assert [c.order for c in r.checks] == sorted(c.order for c in r.checks) and len(r.checks) == 16
+    assert [c.order for c in r.checks] == sorted(c.order for c in r.checks) and len(r.checks) == 18
 
 
 S = Settings(news_checked_day="2025-10-15")
@@ -117,6 +117,8 @@ FAILURES = [
     ({"equity": D(9_800)}, "DAILY_LOSS"),
     ({"open_risk": D(190)}, "OPEN_RISK"),
     ({"open_trades": 3}, "OPEN_TRADES"),
+    ({"peak_equity": D("11111.2")}, "DRAWDOWN"),
+    ({"related_trade": "Ether perpetual"}, "RELATED_MARKET"),
 ]
 
 

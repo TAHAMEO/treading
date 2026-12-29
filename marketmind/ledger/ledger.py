@@ -129,8 +129,8 @@ class LedgerBook:
     def balance(self, ledger: LedgerName, before_ts: int | None = None) -> Decimal:
         return sum((t.amount for t in self.entries(ledger) if before_ts is None or t.ts < before_ts), ZERO)
 
-    def trading_result_since(self, ledger: LedgerName, ts: int) -> Decimal:
-        """Profit, loss and fees since a moment. Deposits are not results, so they cannot hide a loss."""
+    def _trading_since(self, ledger: LedgerName, ts: int) -> list[Decimal]:
+        """Profits, losses and fees since a moment. Deposits are not results, so they cannot hide a loss."""
         entries = {t.id: t for t in self.entries(ledger)}
 
         def root(t: Tx) -> Kind:
@@ -138,7 +138,18 @@ class LedgerBook:
                 t = entries[t.reverses]
             return t.kind
 
-        return sum((t.amount for t in entries.values() if t.ts >= ts and root(t) in (Kind.TRADE_PNL, Kind.FEE)), ZERO)
+        return [t.amount for t in entries.values() if t.ts >= ts and root(t) in (Kind.TRADE_PNL, Kind.FEE)]
+
+    def trading_result_since(self, ledger: LedgerName, ts: int) -> Decimal:
+        return sum(self._trading_since(ledger, ts), ZERO)
+
+    def fall_since(self, ledger: LedgerName, ts: int) -> Decimal:
+        """How far the trading result now stands below its best point since a moment."""
+        total = best = ZERO
+        for amount in self._trading_since(ledger, ts):
+            total += amount
+            best = max(best, total)
+        return best - total
 
     def _insert(
         self,

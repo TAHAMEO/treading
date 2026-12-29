@@ -20,25 +20,30 @@ import httpx
 import keyring
 
 from marketmind.core.clock import day_start, now_ms, utc_day
-from marketmind.core.instruments import INSTRUMENTS, Instrument
+from marketmind.core.instruments import INSTRUMENTS, Instrument, gold_at_broker_costs, related
 from marketmind.core.logs import write_crash_report
 from marketmind.core.types import TIMEFRAMES, Availability, Reading, Setup, Side, to_decimal
 from marketmind.data import cftc, history, mt5_readonly
 from marketmind.data.demo import DemoFeed
 from marketmind.data.okx import OkxError, OkxFeed, OkxRest
 from marketmind.data.recorder import FLUSH_MS, Recorder
-from marketmind.engine import plan, store
+from marketmind.engine import insight, plan, store
 from marketmind.engine.analysis import HIGHER, Analysis, analyse
 from marketmind.engine.market import MarketState
 from marketmind.evidence.readings import View, combine, read_all
+from marketmind.features.volatility import Series, to_series
 from marketmind.ledger.ledger import LedgerBook, LedgerName
 from marketmind.paper import broker as paper
 from marketmind.research import batch, forecast
 from marketmind.risk.gate import GateInput, GateResult, evaluate
+from marketmind.strategy.score import FRAMES
 from marketmind.strategy.signals import GRID, STRATEGIES, Params, Signal
 
 log = logging.getLogger("marketmind.engine")
-SETUP_TIMEFRAMES = ("15m", "1h", "4h")
+SETUP_TIMEFRAMES = ("15m", "1h", "2h", "3h", "4h")
+CHART_CANDLES = 1500
+LATE_FRAMES_MS = 90_000
+"""How long a setup waits for the candles of the other timeframes that closed at the same moment."""
 AUTO_WINDOW = 4
 """An automatic paper trade may start only in the first quarter of the candle after its signal."""
 ZERO = Decimal(0)
@@ -57,6 +62,7 @@ class Engine:
         self.ledger = LedgerBook(self.db)
         self.broker = paper.PaperBroker(self.db, self.ledger)
         self.states = {s: MarketState(i) for s, i in INSTRUMENTS.items()}
+        self.apply_costs()
         self.recorder = Recorder(folder / "recordings")
         self.setups: dict[str, Setup] = {}
         self.walls: dict[str, list[dict[str, float | str | int]]] = {}
@@ -73,7 +79,9 @@ class Engine:
         self.lag_ms = 0.0
         self.started_ts = now_ms()
         self._analysis: dict[tuple[str, str], tuple[int, Analysis | None]] = {}
+        self._frames: dict[tuple[str, str], tuple[int, Series]] = {}
         self._plans: dict[tuple[str, str], tuple[Analysis, list[dict[str, Any]]]] = {}
+        self._insight: dict[tuple[str, str], tuple[Analysis, insight.Insight]] = {}
         self._seen_bar: dict[tuple[str, str], int] = {}
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._jobs: set[asyncio.Task[None]] = set()
@@ -134,6 +142,11 @@ class Engine:
         if old:
             old.cancel()
         self._tasks[name] = asyncio.create_task(guarded(), name=name)
+
+    def apply_costs(self) -> None:
+        """Gold from OKX can be judged and paper traded at a typical broker's costs instead of OKX's own."""
+        broker = self.settings.gold_costs == "broker"
+        self.states["XAU-PERP"].inst = gold_at_broker_costs() if broker else INSTRUMENTS["XAU-PERP"]
 
     def restart_mt5(self) -> None:
         old = self._tasks.pop("mt5", None)
@@ -196,17 +209,36 @@ class Engine:
         self.heartbeat["engine"] = now
 
     def analysis(self, symbol: str, timeframe: str) -> Analysis | None:
-        bars = self.states[symbol].closed_bars(timeframe)
+        state = self.states[symbol]
+        bars = state.closed_bars(timeframe)[-CHART_CANDLES:]
         if not bars:
             return None
         key = (symbol, timeframe)
         cached = self._analysis.get(key)
-        stamp = hash((len(bars), bars[0].ts, bars[-1]))
+        frames = {name: s for name in FRAMES if (s := self._frame(symbol, name)) is not None}
+        ends = tuple((name, len(s), int(s.ts[-1])) for name, s in frames.items())
+        # Another timeframe may close long before this one, but only what was known when this candle closed counts.
+        known = tuple(e for e in ends if e[2] + TIMEFRAMES[e[0]] <= bars[-1].ts + TIMEFRAMES[timeframe])
+        stamp = hash((len(bars), bars[0].ts, bars[-1], known, state.inst.costs))
         if cached and cached[0] == stamp:
             return cached[1]
-        result = analyse(bars, timeframe)
+        result = analyse(bars, timeframe, frames, state.inst.costs)
         self._analysis[key] = (stamp, result)
         return result
+
+    def _frame(self, symbol: str, timeframe: str) -> Series | None:
+        """The closed candles of one voting timeframe, read again only when a new one closed."""
+        rows = self.states[symbol].bars.get(timeframe)
+        if not rows:
+            return None
+        last = next((b for b in reversed(rows) if b.closed), None)
+        if last is None:
+            return None
+        stamp = hash((rows[0].ts, len(rows) - (not rows[-1].closed), last))
+        kept = self._frames.get((symbol, timeframe))
+        if kept is None or kept[0] != stamp:
+            kept = self._frames[symbol, timeframe] = (stamp, to_series(rows))
+        return kept[1]
 
     def plans(self, symbol: str, timeframe: str) -> list[dict[str, Any]]:
         """Worked out once per closed candle."""
@@ -215,7 +247,17 @@ class Engine:
             return []
         known = self._plans.get((symbol, timeframe))
         if known is None or known[0] is not a:
-            known = self._plans[symbol, timeframe] = (a, plan.plans(a, self.states[symbol].inst.costs))
+            known = self._plans[symbol, timeframe] = (a, plan.plans(a, self.states[symbol].inst))
+        return known[1]
+
+    def insight(self, symbol: str, timeframe: str) -> insight.Insight | None:
+        """All indicators on one chart, worked out once per closed candle."""
+        a = self.analysis(symbol, timeframe)
+        if a is None:
+            return None
+        known = self._insight.get((symbol, timeframe))
+        if known is None or known[0] is not a:
+            known = self._insight[symbol, timeframe] = (a, insight.look(a, self.states[symbol].inst))
         return known[1]
 
     def _find_setups(self, state: MarketState, now: int) -> None:
@@ -230,6 +272,9 @@ class Engine:
                 continue
             if state.bars_status(timeframe, now)[0] is not Availability.VERIFIED:
                 continue
+            end = last.ts + TIMEFRAMES[timeframe]
+            if now < end + LATE_FRAMES_MS and not all(state.frame_ready(f, end) for f in FRAMES if state.bars.get(f)):
+                continue
             self._seen_bar[key] = last.ts
             a = self.analysis(symbol, timeframe)
             if a is None:
@@ -239,7 +284,7 @@ class Engine:
                     continue
                 for sig in strategy.signals(a.context, Params())[-1:]:
                     if sig.index == len(a.context.s) - 1:
-                        self._add_setup(state.inst, timeframe, strategy.id, sig, a, last.ts + TIMEFRAMES[timeframe])
+                        self._add_setup(state.inst, timeframe, strategy.id, sig, a, end)
 
     def _add_setup(self, inst: Instrument, timeframe: str, strategy: str, sig: Signal, a: Analysis, ts: int) -> None:
         entry = float(a.context.s.close[-1])
@@ -248,6 +293,7 @@ class Engine:
             f"{inst.symbol}-{timeframe}-{strategy}-{ts}", inst.symbol, timeframe, strategy, sig.side, ts,
             ts + TIMEFRAMES[timeframe], entry, round(float(sig.stop), inst.decimals + 1),
             None if sig.trail else round(float(entry + reach), inst.decimals + 1), sig.reason, sig.trail,
+            sig.half, sig.score,
         )  # fmt: skip
         if setup.id not in self.setups:
             self.setups[setup.id] = setup
@@ -268,7 +314,8 @@ class Engine:
             "floating": open_pnl,
             "equity": balance + open_pnl,
             "day_start": balance - self.ledger.trading_result_since(ledger, day_start(now)),
-            "open_risk": sum((t.risk for t in trades), ZERO),
+            "peak": max(balance + open_pnl, balance + self.ledger.fall_since(ledger, self.settings.drawdown_from_ts)),
+            "open_risk": sum((t.open_risk for t in trades), ZERO),
             "open_trades": Decimal(len(trades)),
         }
 
@@ -291,9 +338,19 @@ class Engine:
                 stop=to_decimal(setup.stop),
                 target=None if setup.target is None else to_decimal(setup.target), expires_ts=setup.expires_ts,
                 equity=account["equity"], day_start_equity=account["day_start"], open_risk=account["open_risk"],
-                open_trades=int(account["open_trades"]), events=events,
+                open_trades=int(account["open_trades"]), peak_equity=account["peak"],
+                related_trade=self._related_trade(setup), events=events,
             )
         )  # fmt: skip
+
+    def _related_trade(self, setup: Setup) -> str:
+        """The name of another market that moves with this one and already has a trade the same way."""
+        mine = self.states[setup.symbol].inst
+        for t in self.broker.open_trades():
+            other = self.states[t.symbol].inst
+            if t.symbol != setup.symbol and t.side is setup.side and related(mine, other):
+                return other.name
+        return ""
 
     def readings(self, symbol: str, timeframe: str, now: int) -> list[Reading]:
         higher = HIGHER.get(timeframe)
@@ -316,17 +373,18 @@ class Engine:
         return trade_id
 
     def taken(self, setup: Setup) -> bool:
+        """An idea holds one trade per market at a time, whatever the candle length, as in the tests."""
         return bool(
             self.db.execute(
-                "SELECT 1 FROM trades WHERE symbol=? AND strategy=? AND timeframe=? AND (opened_ts>=? OR status='OPEN')",
+                "SELECT 1 FROM trades WHERE symbol=? AND strategy=? AND ((timeframe=? AND opened_ts>=?) OR status='OPEN')",
                 (setup.symbol, setup.strategy, setup.timeframe, setup.created_ts),
             ).fetchone()
         )
 
     def _auto_trade(self, now: int) -> None:
-        """Takes allowed setups on paper, only for ideas that passed the long check, and one at a time like in the tests."""
-        for setup in list(self.setups.values()):
-            if not plan.earned(setup.strategy, setup.timeframe):
+        """Takes allowed setups of the chosen idea, where it passed the long check, one per market like in the tests."""
+        for setup in sorted(self.setups.values(), key=lambda s: (s.created_ts, TIMEFRAMES[s.timeframe])):
+            if setup.strategy != self.settings.auto_idea or not plan.earned(setup.strategy, self.states[setup.symbol].inst):
                 continue
             late = now - setup.created_ts > TIMEFRAMES[setup.timeframe] // AUTO_WINDOW
             if late or self.taken(setup) or self.judge(setup, now).primary is not None:
@@ -363,7 +421,10 @@ class Engine:
                 price = quote.bid if t.is_long else quote.ask
                 slip = state.inst.costs.slippage
                 hit = (price - slip if t.is_long else price + slip), "TIME"
-            if hit:
+            if hit and hit[1] == "HALF":
+                self._half(t, hit[0], now, state.inst)
+                self.checked[t.id] = now
+            elif hit:
                 self._close(t, *hit, now, state.inst)
             else:
                 self.checked[t.id] = now
@@ -405,15 +466,35 @@ class Engine:
                 # A moving stop moves between the missed candles, exactly when it would have moved live.
                 for later in [*self._moves(t), None]:
                     until = later.moved_ts if later else now
-                    hit = paper.check_bars(t, [b for b in rows if b.ts + step <= until], step, state.inst)
+                    past = [b for b in rows if b.ts + step <= until]
+                    hit = paper.check_bars(t, past, step, state.inst)
+                    if hit and hit[1] == "HALF":
+                        t = self._half(t, hit[0], hit[2], state.inst)
+                        hit = paper.check_bars(t, past, step, state.inst)
                     if hit:
                         self._close(t, *hit, state.inst)
                         return None
                     if later:
-                        t = replace(later, checked_ts=max(t.checked_ts, until))
+                        stop = max(t.stop, later.stop) if t.is_long else min(t.stop, later.stop)
+                        t = replace(
+                            t, stop=stop, best=later.best, moved_ts=later.moved_ts, checked_ts=max(t.checked_ts, until)
+                        )
                 self._save_stop(stored, t, state.inst)
                 return t
         return None
+
+    def _half(self, t: paper.PaperTrade, price: Decimal, ts: int, inst: Instrument) -> paper.PaperTrade:
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            done = self.broker.take_half(t, price, ts, inst)
+            self.db.execute("COMMIT")
+        except BaseException:
+            self.db.execute("ROLLBACK")
+            raise
+        won = done.banked_gross - done.banked_costs
+        sold = f"half was sold for {won:+.2f} USD and" if done.units != t.units else "the size is too small to split, so only"
+        self.notice("info", f"Paper trade {t.id} on {inst.name}: {sold} the stop moved to the entry.")
+        return done
 
     def _close(self, t: paper.PaperTrade, price: Decimal, reason: str, ts: int, inst: Instrument) -> None:
         self.db.execute("BEGIN IMMEDIATE")

@@ -1,0 +1,17 @@
+from wf import *
+from concurrent.futures import ThreadPoolExecutor
+X,Y,m=load(); print(sorted(set(m)),len(Y)); ix={n:i for i,n in enumerate(F)}
+allc=list(range(len(F))); drop=lambda *p:[i for i in allc if not any(q in F[i] for q in p)]
+V={"all features":(None,None),"no hour/weekday":(drop("hour","weekday"),None),"no 30m frame":(drop("_30m"),None),"no 1d frame":(drop("_1d"),None),"only own candle+agree":(list(range(25,len(F))),None),"no cost":(drop("cost"),None),"train gold+silver+crypto":(None,("XAUUSD","XAGUSD","BTCUSDT","ETHUSDT")),"train gold+crypto":(None,("XAUUSD","BTCUSDT","ETHUSDT")),"no crypto in training":(None,("XAUUSD","XAGUSD","EURUSD","USDJPY","GBPUSD","AUDUSD","WTIUSD","SPXUSD","GRXEUR"))}
+def go(k):
+    c,ms=V[k]; z=np.ones(len(Y),bool) if ms is None else np.isin(m,ms)|np.isin(m,("XAUUSD","BTCUSDT","ETHUSDT"))
+    yy=Y.copy(); 
+    if ms is not None: yy[~np.isin(m,ms),2]=np.inf   # judged but never learned from
+    P=np.full(len(Y),np.nan); P[z]=walk(X[z],yy[z],m[z],c); return k,P
+with ThreadPoolExecutor(3) as e: R=dict(e.map(go,V))
+np.save('P.npy',R["all features"])
+for k,P in R.items():
+    s=f"{k:26}"
+    for g,ms in (("gold",("XAUUSD",)),("crypto",CRY)):
+        z=np.isfinite(P)&np.isfinite(Y[:,6])&np.isin(m,ms)&(Y[:,3]>=60); t=np.quantile(P[z],2/3); u=z&(P>=t); v=z&(P>=.7); s+=f" | {g} AUC {roc_auc_score(Y[z,6]>0,P[z]):.3f} top third {np.mean(Y[u,6]>0):.0%} {Y[u,6].mean():+.3f}; p>.70 {np.mean(Y[v,6]>0):.0%} {Y[v,6].mean():+.3f} n{v.sum()}"
+    print(s)

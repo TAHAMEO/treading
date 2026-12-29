@@ -1,0 +1,29 @@
+from lab import *
+a=np.load('path_C.npy'); a=a[np.argsort(a[:,0],kind='stable')]; a=a[a[:,0]>=at(2022)]; print("trades 2022-26, 3 markets",len(a),"a year",len(a)/4.87)
+def port(a,risk=.5,pair=False,brake=None,maxopen=3,day=None):
+    eq=100.; peak=100.; dd=0; open_=[]; n=0; pts=[]; daily={}
+    ev=sorted([(r[0],1,k) for k,r in enumerate(a)]+[(r[8],0,k) for k,r in enumerate(a)]); held={}
+    for t,kind,k in ev:
+        r=a[k]
+        if kind==0:
+            if k in held: eq+=held.pop(k)*r[1]; peak=max(peak,eq); dd=max(dd,1-eq/peak); pts.append(eq)
+        else:
+            if len(held)>=maxopen: continue
+            if pair and r[9]>0 and any(a[q][9]>0 and a[q][2]==r[2] for q in held): continue
+            m=1.
+            if brake and 1-eq/peak>brake: m=.5
+            held[k]=eq*risk/100*m; n+=1
+    return eq,dd,n
+for nm,kw in (("as is",{}),("one of BTC/ETH per side",dict(pair=True)),("half size after -5%",dict(brake=.05)),("both",dict(pair=True,brake=.05)),("risk 1%",dict(risk=1)),("risk 1% both",dict(risk=1,pair=True,brake=.05)),("risk 2%",dict(risk=2))):
+    e,d,n=port(a,**kw); print(f"{nm:26} {n} trades, account {e-100:+.1f}% in 4.9 years ({(e/100)**(1/4.87)*100-100:+.1f}% a year), worst fall {d:.1%}, gain/fall {(e-100)/d/100:.2f}")
+g=np.random.default_rng(3); x=a[:,1]; mon=(a[:,0]//(30.44*86400000)).astype(int); ms=[x[mon==u] for u in np.unique(mon)]
+for risk in (.25,.5,1,2,3,5):
+    D=[];E=[]
+    for _ in range(3000):
+        y=np.concatenate([ms[i] for i in g.integers(0,len(ms),14)])[:230]; c=np.cumprod(np.r_[1,1+risk/100*y]); D.append((1-c/np.maximum.accumulate(c)).max()); E.append(c[-1]-1)
+    print(f"risk {risk}% a trade, about a year: typical {np.median(E):+.1%}, bad year (1 in 20) {np.quantile(E,.05):+.1%}, typical worst fall {np.median(D):.1%}, 1 in 20 {np.quantile(D,.95):.1%}; chance of losing year {np.mean(np.array(E)<0):.0%}")
+def streak(x): 
+    b=c=0
+    for v in x: c=c+1 if v<=0 else 0; b=max(b,c)
+    return b
+print("longest losing run",streak(x),"avg R",x.mean())

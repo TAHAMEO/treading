@@ -14,6 +14,10 @@ from marketmind.core.types import TIMEFRAMES, Availability, Bar, Liquidation, Qu
 from marketmind.features.orderflow import FlowStore
 
 KEEP_BARS = 1500
+MORE_BARS = {"30m": 6000}
+"""The scorer needs 30-minute candles as far back as the 4-hour chart is judged."""
+BUILT_FROM = {"10m": "5m", "3h": "1h"}
+"""Candle lengths that no feed offers everywhere, so the app builds them itself."""
 A = Availability
 LIVE_CHANNELS = ("quote", "book", "trades")
 MAX_AGE_MS = {
@@ -77,8 +81,29 @@ class MarketState:
             old = rows.get(b.ts)
             if old is None or b.closed or not old.closed:
                 rows[b.ts] = b
-        self.bars[timeframe] = [rows[t] for t in sorted(rows)][-KEEP_BARS:]
+        self.bars[timeframe] = [rows[t] for t in sorted(rows)][-MORE_BARS.get(timeframe, KEEP_BARS) :]
         self.bars_ok_ts[timeframe] = now
+        for bigger, source in BUILT_FROM.items():
+            if source == timeframe:
+                self.merge_bars(bigger, self._built(bigger, source), now)
+
+    def _built(self, bigger: str, source: str) -> list[Bar]:
+        """Bigger candles from smaller ones. One with a missing part is left out, and only the newest may still be open."""
+        step, need = TIMEFRAMES[bigger], TIMEFRAMES[bigger] // TIMEFRAMES[source]
+        rows = self.bars[source]
+        groups: dict[int, list[Bar]] = {}
+        for b in rows:
+            groups.setdefault(b.ts - b.ts % step, []).append(b)
+        out, newest = [], max(groups, default=0)
+        pauses = self.inst.kind == "cfd"
+        for n, (start, part) in enumerate(groups.items()):
+            whole = len(part) == need and all(b.closed for b in part)
+            # A broker's gold rests every night, so there a candle may have fewer parts once the next one has begun.
+            whole = whole or (pauses and n > 0 and start < newest)
+            if whole or (start == newest and part[0].ts == start):
+                high, low = max(b.high for b in part), min(b.low for b in part)
+                out.append(Bar(start, part[0].open, high, low, part[-1].close, sum(b.volume for b in part), closed=whole))
+        return out
 
     def trade_into_bars(self, t: Trade) -> None:
         """Keep the forming candle moving between refreshes. Only the source can close a candle."""
@@ -97,10 +122,18 @@ class MarketState:
                 )
             elif start > last.ts:
                 rows.append(Bar(start, t.price, t.price, t.price, t.price, t.qty, closed=False))
-                del rows[:-KEEP_BARS]
+                del rows[: -MORE_BARS.get(name, KEEP_BARS)]
 
     def closed_bars(self, timeframe: str) -> list[Bar]:
         return [b for b in self.bars.get(timeframe, []) if b.closed]
+
+    def frame_ready(self, timeframe: str, until: int) -> bool:
+        """Whether the candle that closed last before `until` has arrived."""
+        rows = self.closed_bars(timeframe)
+        step = TIMEFRAMES[timeframe]
+        if self.inst.kind == "cfd":
+            return self.bars_ok_ts.get(timeframe, 0) >= until + 2000
+        return bool(rows) and rows[-1].ts + step >= until - until % step
 
     def bars_status(self, timeframe: str, now: int) -> tuple[Availability, str]:
         rows = self.closed_bars(timeframe)

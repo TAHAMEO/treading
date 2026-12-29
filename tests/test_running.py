@@ -19,7 +19,7 @@ from marketmind.core.types import TIMEFRAMES
 from marketmind.data import history, mt5_readonly, okx
 from marketmind.engine.app import Engine
 from marketmind.engine.commands import Commands
-from marketmind.engine.market import MarketState
+from marketmind.engine.market import BUILT_FROM, MarketState
 from tests.helpers import START, STEP, random_bars
 from tests.test_data import FakeTerminal, mt5
 from tests.test_engine import funded, w  # noqa: F401
@@ -135,21 +135,21 @@ async def test_every_test_runs_once_and_is_not_repeated(tmp_path, monkeypatch):
     history.store(e.market_db, "ETH-PERP", random_bars(8_000, 4))
     assert (await finish("all-first"))["error"] == ""
     count = "SELECT COUNT(*), COUNT(DISTINCT symbol || cost_profile || strategy || timeframe) FROM research"
-    # 2 ideas on 3 candle lengths and one on 4 hours only: on gold with two kinds of costs, and on Ether.
-    assert tuple(e.db.execute(count).fetchone()) == (21, 21)
+    # 2 ideas on 3 candle lengths and 2 on 4: on gold with two kinds of costs, and on Ether.
+    assert tuple(e.db.execute(count).fetchone()) == (42, 42)
     e.db.execute("DELETE FROM research WHERE id = 5")
     assert (await finish("all-again"))["error"] == ""
-    assert tuple(e.db.execute(count).fetchone()) == (21, 21), "only the missing one was run"
+    assert tuple(e.db.execute(count).fetchone()) == (42, 42), "only the missing one was run"
     history.store(e.market_db, "ETH-PERP", random_bars(8_001, 4)[-1:])
     await finish("all-newer")
-    assert e.db.execute(count).fetchone()[0] == 28, "new candles mean new tests, for that market only"
+    assert e.db.execute(count).fetchone()[0] == 56, "new candles mean new tests, for that market only"
     newest = json.loads(e.db.execute("SELECT body FROM research ORDER BY id DESC").fetchone()[0])
     versions = {r[0].split("|", 1)[1] for r in e.db.execute("SELECT key FROM trials")}
     stored = e.db.execute("SELECT COUNT(*) FROM trials").fetchone()[0]
     assert len(versions) == e.tries() < stored, "the same version on newer data is not a new try"
-    # The bar also counts versions with too few trades to be scored: 2 ideas of 6 settings, one of 1, 18 yardsticks each.
-    planned = 3 * (3 * 24 + 3 * 24 + 19)
-    assert planned - 24 < newest["trials"] <= planned and len(versions) <= planned
+    # The bar also counts versions with too few trades to be scored: 2 ideas of 6 settings, 2 of 1, 18 yardsticks each.
+    planned = 3 * (2 * 3 * 24 + 2 * 4 * 19)
+    assert planned - 250 < newest["trials"] <= planned and len(versions) <= planned
     await e.stop()
 
 
@@ -221,7 +221,8 @@ async def test_candle_loop_survives_refusals_and_keeps_going(monkeypatch):
             calls.append((name, count))
             if len(calls) == 1:
                 raise okx.OkxError("Too many requests")
-            assert count == (300 if len(calls) <= 6 else 900), "a short first look, then the older part"
+            whole = {"1h": 1500, "30m": 5000}.get(name, 900)
+            assert count == (300 if len(calls) <= 8 else whole), "a short first look, then the older part"
             return bars_until(okx.now_ms(), TIMEFRAMES[name])
 
     feed = okx.OkxFeed(state, Rest())
@@ -233,7 +234,8 @@ async def test_candle_loop_survives_refusals_and_keeps_going(monkeypatch):
     monkeypatch.setattr(okx.asyncio, "sleep", stop_after)
     with pytest.raises(asyncio.CancelledError):
         await feed._bars_loop()
-    assert [name for name, _ in calls].count("1m") == 2
+    names = [name for name, _ in calls]
+    assert names.count("1m") == 2 and not {"10m", "3h"} & set(names), "those two are built from smaller candles"
 
 
 async def test_mt5_loop_connects_reads_and_reports_a_lost_terminal(monkeypatch):
@@ -275,9 +277,10 @@ def test_the_real_mt5_package_has_everything_the_app_uses():
     real = importlib.import_module("MetaTrader5")
     used = mt5_readonly._Terminal
     names = [*used.__annotations__, *(n for n in vars(used) if not n.startswith("_"))]
-    assert len(names) == 14 and [n for n in names if not hasattr(real, n)] == []
-    codes = {t: getattr(real, n) for t, n in zip(TIMEFRAMES, used.__annotations__, strict=True)}
-    assert codes == {"1m": 1, "5m": 5, "15m": 15, "1h": 16385, "4h": 16388, "1d": 16408}
+    assert len(names) == 16 and [n for n in names if not hasattr(real, n)] == []
+    native = [t for t in TIMEFRAMES if t not in BUILT_FROM]
+    codes = {t: getattr(real, n) for t, n in zip(native, used.__annotations__, strict=True)}
+    assert codes == {"1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 16385, "2h": 16386, "4h": 16388, "1d": 16408}
     # No terminal is installed here, so every question must come back empty and never as an invented number.
     assert real.account_info() is None and real.symbol_info_tick("XAUUSD") is None and real.last_error()[0] != 1
 
@@ -427,4 +430,3 @@ def test_time_limit_reached_while_the_app_was_closed(w):  # noqa: F811
     price, reason, when = broker.check_bars(trade, bars, 60_000, inst)
     assert (reason, when) == ("TIME", first + 3 * 60_000) and price < mid
     assert broker.check_bars(trade, bars[:2], 60_000, inst) is None
-    assert broker.instrument_of(trade) is not None

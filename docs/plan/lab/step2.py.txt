@@ -1,0 +1,13 @@
+from lab import *
+from concurrent.futures import ProcessPoolExecutor
+import sys,warnings; warnings.filterwarnings('ignore')
+def one(j):
+    m,t,end=j; b=bars(raw(m,0,end),t); I,a=indicators(b); return m,t,{k:(run(b,a,s,2*a,m,tgt=1,cap=9),run(b,a,s,2*a,m,tgt=1,cap=9,free=True)) for k,s in I.items()}
+if __name__=="__main__":
+    J=[(m,t,e) for m,e in (("XAUUSD",at(2019)),("BTCUSDT",at(2022))) for t in TF]
+    with ProcessPoolExecutor(3) as p: R=list(p.map(one,J))
+    for m in ("XAUUSD","BTCUSDT"):
+        q=[r for r in R if r[0]==m]; print("\n",m,"win % after costs, same distance to stop and target (avg R after costs | before costs)"); print(f"{'':14}"+"".join(f"{r[1]:>17}" for r in q))
+        for k in q[0][2]: print(f"{k:14}"+"".join(f"{np.mean(r[2][k][0][:,1]>0):5.0%}{r[2][k][0][:,1].mean():+.2f}|{r[2][k][1][:,1].mean():+.2f}" for r in q))
+        allb=np.array([[r[2][k][1][:,1].mean()/ (r[2][k][1][:,1].std()/len(r[2][k][1])**.5) for r in q] for k in q[0][2]]); print("z before costs: max",np.nanmax(allb).round(1),"min",np.nanmin(allb).round(1),"share |z|>2:",np.mean(abs(allb)>2).round(2),"n trades",sum(len(r[2][k][0]) for r in q for k in r[2]))
+        ks=list(q[0][2]); top=sorted(((allb[i,j],ks[i],q[j][1],len(q[j][2][ks[i]][0])) for i in range(len(ks)) for j in range(len(q))),reverse=True); print("best z",top[:8]); print("worst z",top[-8:])

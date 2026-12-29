@@ -1,0 +1,15 @@
+from wf import *
+EX2=dict(EX); EX2.update({"t075":dict(tgt=.75),"half5+t15":dict(part=.5,be=True,tgt=1.5),"half5+t1":dict(part=.5,be=True,tgt=1),"half5 noBE":dict(part=.5,trail=3),"half5 t4":dict(part=.5,be=True,trail=4),"half5 t2":dict(part=.5,be=True,trail=2),"t033":dict(tgt=.333)})
+X,Y,m=load(); P=np.load('P.npy'); P=np.where(np.isfinite(P),P,-1); B={}
+def port(mk,thr,N,kw,tfs=("1h","2h","3h","4h")):
+    A=[]
+    for tf in tfs:
+        if (mk,tf) not in B: b=bars(raw(mk,0,END(mk)),tf); B[mk,tf]=(b,atr(b[:,2],b[:,3],b[:,4]))
+        r=trade(P,Y,m,mk,tf,N,thr,*B[mk,tf],**kw)
+        if len(r): A.append(r)
+    return np.concatenate(A) if A else np.zeros((0,7))
+for g,ms in (("GOLD",["XAUUSD"]),("CRYPTO",list(CRY)),("OTHER",[k for k in sorted(set(m)) if k not in CRY and k!="XAUUSD"])):
+    print(g,"chosen trades p>=.65, 1h-4h, N55 | same with no choosing")
+    for n,kw in EX2.items():
+        f=lambda t:np.concatenate([port(k,t,55,kw) for k in ms]); r,q=f(.65),f(-.5); lo,hi=boot(r); x=r[:,1]
+        print(f"  {n:12} n{len(r):5} win {np.mean(x>0):.0%} avg {x.mean():+.3f} [{lo:+.3f},{hi:+.3f}] avg/sd {x.mean()/x.std():.3f} | win {np.mean(q[:,1]>0):.0%} avg {q[:,1].mean():+.3f} n{len(q)}")

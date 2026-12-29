@@ -1,0 +1,20 @@
+from lab import *; from ml import F
+from sklearn.linear_model import LogisticRegression; from sklearn.ensemble import HistGradientBoostingClassifier as HG, HistGradientBoostingRegressor as HR
+from sklearn.pipeline import make_pipeline; from sklearn.preprocessing import StandardScaler; from sklearn.impute import SimpleImputer; from sklearn.metrics import roc_auc_score
+d=np.load('ml.npz'); X,Y,m=d['X'],d['Y'],d['m']; X=np.where(np.isfinite(X),np.clip(X,-50,2000),np.nan); y=Y[:,1]>0; print("samples",len(y),"markets",sorted(set(m)),"win",y.mean().round(3),"avg",Y[:,1].mean().round(3))
+MOD=dict(logit=lambda:make_pipeline(SimpleImputer(),StandardScaler(),LogisticRegression(C=.01,max_iter=500)),trees=lambda:HG(max_depth=3,learning_rate=.04,max_iter=120,min_samples_leaf=200,l2_regularization=5),trees_R=lambda:HR(max_depth=3,learning_rate=.04,max_iter=120,min_samples_leaf=200,l2_regularization=5))
+for name,mk in MOD.items():
+    P=np.full(len(y),np.nan)
+    for yr in range(2013,2022):
+        tr=Y[:,3]<at(yr); te=(Y[:,0]>=at(yr))&(Y[:,0]<at(yr+1))
+        if te.sum()<50: continue
+        k=mk(); k.fit(X[tr],np.clip(Y[tr,1],-1,3) if name=='trees_R' else y[tr]); p=k.predict(X[te]) if name=='trees_R' else k.predict_proba(X[te])[:,1]
+        P[te]=p; 
+    ok=np.isfinite(P); print(f"\n{name}: AUC unseen {roc_auc_score(y[ok],P[ok]):.3f}"); yrs=((Y[:,0]/86400000/365.25)+1970).astype(int)
+    for g,sel in (("all",ok),("gold",ok&(m=='XAUUSD')),("metals+fx+index+oil",ok&~np.isin(m,('BTCUSDT','ETHUSDT'))),("crypto",ok&np.isin(m,('BTCUSDT','ETHUSDT')))):
+        # rank inside each year so the cut-off uses no later knowledge of level
+        q=np.full(len(y),np.nan)
+        for v in set(yrs[sel]): z=sel&(yrs==v); q[z]=np.argsort(np.argsort(P[z]))/max(z.sum()-1,1)
+        print(f" {g:20}"," | ".join(f"{n} {y[z].mean():.1%} {Y[z,1].mean():+.3f} n{z.sum()}" for n,z in (("all",sel),("low third",sel&(q<1/3)),("mid",sel&(q>=1/3)&(q<2/3)),("top third",sel&(q>=2/3)),("top tenth",sel&(q>=.9)))))
+k=MOD['logit'](); ok=np.ones(len(y),bool); k.fit(X,y); c=k[-1].coef_[0]; print("\nlargest weights",[(F[i],round(c[i],3)) for i in np.argsort(-abs(c))[:12]])
+for a in range(6): z=X[:,-1]==a; print("timeframes that agree",a,"n",z.sum(),f"win {y[z].mean():.1%} avg {Y[z,1].mean():+.3f}  gold {y[z&(m=='XAUUSD')].mean():.1%} {Y[z&(m=='XAUUSD'),1].mean():+.3f}")
