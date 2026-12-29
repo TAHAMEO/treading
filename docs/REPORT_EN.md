@@ -25,7 +25,8 @@
 | Average loss | −0.64 R | −0.84 R | −0.65 R |
 | Average per trade | +0.15 R | +0.08 R | +0.12 R |
 | Won money for each 1 USD lost | 1.37 USD | 1.26 USD | 1.29 USD |
-| Longest run of losses in one market | 16 | **8** | 16 |
+| Longest run of losses, all markets together | 16 | **6** | 15 |
+| Longest run in the worst group | Not measured | **8** (gold alone) | 16 (Bitcoin and Ether) |
 
 The 2.0 column was measured on 13 coin markets, the new ones on real spot gold, Bitcoin and Ether, so they cannot be compared exactly. On real spot gold, which I did not have before, the old rule made nothing: −0.02 R over 190 trades.
 
@@ -127,7 +128,13 @@ After everything was finished, I ran it once on fresh prices: gold from 14 Novem
 
 The win rate held, but the money did not in this month. Nineteen trades prove nothing in either direction. I report it because it is the truth, and I changed nothing afterwards.
 
-@LIVE@
+### Trades on live prices
+
+**Forced trades, to test the machinery.** I opened 36 paper trades on live gold, Bitcoin and Ether prices with very small stops, so that they would finish within minutes. The app closed half of 21 of them and finished 31. I also shut it down for three minutes in the middle. All 52 events I compared agree with the exchange's own one-minute candles, including those that happened while it was off. These trades lost money, as expected: with such small stops, costs eat everything. They test the app, not the idea.
+
+**One trade from a real signal.** On 29 December the score liked a gold breakout downwards (66%, needs 62%). A paper trade is open since 23:02 UTC: sell at 3,554.0, stop at 3,608.0, half to be closed at 3,527.0, 500 USD at risk. It had not finished when I wrote this, so it says nothing yet about winning or losing.
+
+I opened that trade with the button. The app did not take it by itself, and that was right: the signals were from 20:00 and 21:00 UTC, the app was started at 22:13, and it only takes a signal in the first quarter of a new candle, as in the long check. The screen did not explain this, so now it does. **An automatic trade from a real live signal is therefore something I have tested with made-up signals only, not yet seen happen live in this version.**
 
 ### Are the numbers right?
 
@@ -142,7 +149,11 @@ The win rate held, but the money did not in this month. Nineteen trades prove no
 
 @CHECKS@
 
-@CAUGHT@
+A program also puts small deliberate mistakes into the code, one at a time, and sees whether the tests notice.
+
+![Mistakes noticed](images/report/caught.svg)
+
+Of about 3,000 mistakes in the parts that decide money, the tests noticed about nine in ten. I looked through those they missed in the paper trades, trade plan and rules: most change nothing, such as capital letters in a database question. The useful ones led to new tests. Trading rules are the weakest part, and there I stopped after three quarters of the mistakes. I did not repeat the whole count after adding the tests.
 
 ### Speed
 
@@ -157,7 +168,15 @@ It does much more work in the same time. It did not get faster.
 
 ### Faults found in this round
 
-@FAULTS@
+| Fault | What it meant | Now |
+|---|---|---|
+| Supertrend and Parabolic SAR differed from other programs | Up to 5% and 21% of candles, mostly just after they changed sides | Fixed, and their results measured again. No verdict count changed |
+| Version 3 still called itself 2.0.0 | Wrong number on the Health screen and to Claude | Fixed, with a test |
+| An empty value in the timeframe table | With fewer than 250 candles, one number was not a number | Fixed, with a test |
+| Losing runs were written too kindly | Settings named 6 losses in a row, but on gold alone it was 8 | Both are shown now, and a test compares the text with the measured file |
+| An old signal looked ready, but no automatic trade came | It looked like a fault although the rule was right | The Setups screen says why |
+
+All were found before this version was handed over.
 
 ## 9. How good is each part, honestly
 

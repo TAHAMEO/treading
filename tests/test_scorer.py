@@ -1,8 +1,10 @@
 """Version 3: the scorer, selling half early, all candle lengths, twenty indicators, and what a year could look like."""
 
+import json
 from dataclasses import replace
 from decimal import Decimal as D
 from itertools import pairwise
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -646,3 +648,16 @@ def test_the_newest_breakout_is_told_with_its_score_and_reasons(monkeypatch):
     assert "last_break" not in shown["squeeze_breakout"] or shown["squeeze_breakout"]["last_break"] is None
     monkeypatch.setitem(score.model(), "threshold", told["score"])
     assert plan._last_break(a)["liked"], "a score right at the limit is good enough"
+
+
+def test_the_losing_runs_written_on_the_settings_screen_are_the_measured_ones():
+    root = Path(__file__).resolve().parents[1]
+    ideas = json.loads((root / "marketmind/research/long_check.json").read_text(encoding="utf-8"))["ideas"]
+    screen = (root / "ui/web/src/screens/Settings.tsx").read_text(encoding="utf-8")
+    smart, trend = ideas["smart_breakout"], ideas["trend_follow"]
+    groups = {g: r["losing_run"] for g, r in smart["groups"].items()}
+    assert groups["gold_broker"] == max(groups.values())
+    assert f"up to {smart['all']['losing_run']} in a row, {groups['gold_broker']} on gold alone" in screen
+    worst = trend["groups"]["crypto"]["losing_run"]
+    assert worst == max(r["losing_run"] for r in trend["groups"].values())
+    assert f"up to {trend['all']['losing_run']} in a row, {worst} on Bitcoin and Ether" in screen

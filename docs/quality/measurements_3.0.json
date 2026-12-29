@@ -1,1 +1,10 @@
-{"caught":[]}
+{
+ "caught": [
+  {"what": "Paper prices and fees", "share": 97},
+  {"what": "Trade plan and zones", "share": 94},
+  {"what": "Paper trades", "share": 91},
+  {"what": "Indicators, score, timeframes", "share": 89},
+  {"what": "Trading rules", "share": 84}
+ ],
+ "about": "Small deliberate mistakes put into the code one at a time, and the share the tests noticed, rounded. Fills 90 of 93, plan 463 of 494, broker 550 of 602, indicators with score and timeframe table 1227 of 1384 (first full round), signals 344 of 409. The run was stopped before the last 131 mistakes in signals, so its share covers three quarters of that file. Tests were added after these counts and the full set was not run again."
+}
