@@ -1,7 +1,7 @@
 export type Status = "VERIFIED" | "COLLECTING" | "STALE" | "INVALID" | "NOT_CONNECTED" | "NOT_SUPPORTED_FOR_INSTRUMENT";
 export type Side = "long" | "short";
 export type Dir = "up" | "down" | "none";
-export type Timeframe = "1m" | "5m" | "15m" | "1h" | "4h" | "1d";
+export type Timeframe = "1m" | "5m" | "10m" | "15m" | "30m" | "1h" | "2h" | "3h" | "4h" | "1d";
 export type BarRow = [ts: number, open: number, high: number, low: number, close: number, volume: number, closed: boolean];
 export type TradeRow = [id: number, ts: number, price: number, qty: number, buy: boolean];
 export type Level = [price: number, size: number];
@@ -15,10 +15,10 @@ export interface Instrument {
   channels: Channel[]; closes: number[]; forecast: Forecast | null; market_open: boolean; costs: { name: string; fee_bps: string; slippage: string; assumed_spread: string; holding_bps_per_8h: string };
 }
 export interface Settings {
-  risk_per_trade_pct: string; max_daily_loss_pct: string; max_open_risk_pct: string; max_open_trades: number; max_cost_share_pct: string; max_leverage: string; news_block_minutes: number;
+  risk_per_trade_pct: string; max_daily_loss_pct: string; max_open_risk_pct: string; max_open_trades: number; max_drawdown_pct: string; drawdown_from_ts: number; one_per_group: boolean; auto_idea: "smart_breakout" | "trend_follow"; gold_costs: "okx" | "broker"; max_cost_share_pct: string; max_leverage: string; news_block_minutes: number;
   kill_switch: boolean; auto_paper: boolean; crypto_paper_trading: boolean; record_market_data: boolean; news_checked_day: string; mt5_enabled: boolean; mt5_login: number | null; mt5_server: string; mt5_symbol: string;
 }
-export interface Account { balance: string; floating: string; equity: string; day_start: string; open_risk: string; open_trades: string }
+export interface Account { balance: string; floating: string; equity: string; day_start: string; peak: string; open_risk: string; open_trades: string }
 export interface Notice { id: string; ts: number; kind: string; text: string }
 export interface Job { running: boolean; text: string; error: string }
 export interface AlertRow { id: number; symbol: string; above: number; price: string; created_ts: number; fired_ts: number | null }
@@ -50,23 +50,51 @@ export interface Evidence { symbol: string; timeframe: Timeframe; groups: Groups
 export interface Check { order: number; code: string; name: string; passed: boolean; message: string }
 export type ResearchVerdict = "PASSED" | "NOT_PROVEN" | "TOO_FEW_TRADES" | "NOT_TESTED";
 export interface Setup {
-  id: string; symbol: string; timeframe: Timeframe; strategy: string; side: Side; created_ts: number; expires_ts: number; entry: number; stop: number; target: number | null; trail: number; reason: string; long_check: LongResult | null; taken: boolean;
+  id: string; symbol: string; timeframe: Timeframe; strategy: string; side: Side; created_ts: number; expires_ts: number; entry: number; stop: number; target: number | null; trail: number; half: number; score: number | null; reason: string; long_check: LongResult | null; taken: boolean;
   strategy_name: string; idea: string; instrument: string; decimals: number; simulated: boolean; volume_name: string; verdict: "ELIGIBLE" | "BLOCKED"; primary: Check | null; checks: Check[]; live_entry: string | null;
   size: { volume: string; risk_budget: string; loss_at_stop: string; cost_at_stop: string; notional: string } | null; research: ResearchVerdict; groups: Groups; readings: Reading[];
 }
 export interface Idea { id: string; name: string; idea: string; filter: string; timeframes: Timeframe[] }
 export interface Score { trades: number; wins: number; losses: number; win_rate: number | null; average_win: number | null; average_loss: number | null; mean_r: number | null; total_r: number }
-export interface LongSummary { trades: number; win_rate: number; mean_r: number; low: number; high: number; profit_factor: number; average_win: number; average_loss: number; worst_drop_r: number }
-export interface LongResult { all: LongSummary; groups: Record<string, LongSummary>; markets_up: number; markets: number; years: [year: number, mean: number, trades: number][] }
+export interface Part { trades: number; win_rate: number; mean_r: number }
+export interface LongSummary extends Part { low: number; high: number; profit_factor: number; average_win: number; average_loss: number; worst_drop_r: number; losing_run: number }
+export type CostGroup = "gold_broker" | "gold_okx" | "crypto";
+export interface LongResult {
+  all: LongSummary; without_filter: LongSummary; filter: string; groups: Record<CostGroup, LongSummary>; sides: Record<Side, Part>; timeframes: Record<string, Part>; years: (Part & { year: number })[]; per_year: number;
+  /** Which part speaks for the market on screen. Missing in the table of all ideas. */
+  group?: CostGroup;
+}
 export interface LongCheck { made: string; until: string; ideas: Record<string, LongResult> }
-export interface PlanLevel { side: Side; price: number; stop: number; target: number | null }
-export interface PlanTrade { side: Side; from: number; to: number; entry: number; exit: number; stop: number; r: number; reason: string }
+export interface PlanLevel { side: Side; price: number; stop: number; target: number | null; half: number | null }
+export interface PlanTrade { side: Side; from: number; to: number; entry: number; exit: number; stop: number; r: number; reason: string; half_ts: number | null }
+/** The newest breakout and what the scorer said about it. */
+export interface LastBreak { ts: number; side: Side; score: number; needed: number; liked: boolean; price: number; reasons: { text: string; helps: boolean }[] }
 export interface PlanIdea { id: string; name: string; idea: string; timeframes: Timeframe[]; research: ResearchVerdict }
-export type PlanFit = PlanIdea & { fits: true; text: string; levels: PlanLevel[]; signal: boolean; running: PlanTrade | null; trades: PlanTrade[]; score: Score; since: number; long_check: LongResult | null; auto: boolean };
+export type PlanFit = PlanIdea & { fits: true; text: string; levels: PlanLevel[]; signal: boolean; running: PlanTrade | null; trades: PlanTrade[]; score: Score; since: number | null; long_check: LongResult; last_break: LastBreak | null; auto: boolean };
 export interface Plan { symbol: string; timeframe: Timeframe; ideas: (PlanFit | (PlanIdea & { fits: false }))[] }
+export type IndicatorVerdict = "EARNED" | "LOST" | "UNCLEAR" | "TOO_FEW";
+export interface IndicatorCell { trades: number; win_rate: number | null; mean_r: number | null; low: number | null; high: number | null; before_costs: number | null; verdict: IndicatorVerdict }
+export interface IndicatorAbout { id: string; name: string; kind: string; what: string; signal: string }
+export interface IndicatorRow extends IndicatorAbout { now: { side: Side; bars_ago: number; ts: number; price: number } | null; score: Score; trades: PlanTrade[] }
+export interface Indicators {
+  symbol: string; timeframe: Timeframe; group: "gold" | "crypto"; since: number | null; costs: string; rows: IndicatorRow[]; about: IndicatorAbout[];
+  check: { made: string; times: Timeframe[]; markets: Record<"gold" | "crypto", { from_ts: number; to_ts: number; table: Record<string, Record<string, IndicatorCell>> }> };
+}
+/** The lines of one indicator. With `levels` it gets its own strip below the candles. */
+export interface IndicatorLines { symbol: string; timeframe: Timeframe; id: string; levels: number[] | null; ts: number[]; lines: Record<string, (number | null)[]> }
+export interface Frame {
+  timeframe: Timeframe; status: Status; text: string; ready: boolean; trend: -1 | 0 | 1; buys?: number; sells?: number; move?: number | null; place?: number | null; high?: number; low?: number;
+  restless?: number | null; cost?: number | null; closed_ts?: number; last_break: LastBreak | null;
+}
+export interface Frames { symbol: string; frames: Frame[]; agreement: { up: number; down: number; all: number } }
+/** `fan` holds five lines: the 5, 25, 50, 75 and 95 in 100 marks after each number of trades in `points`. */
+export interface Expect {
+  idea: string; risk_pct: number; trades: number; years: number; drawn_from: number; typical: number; bad: number; good: number; losing_year: number; fall: number; bad_fall: number; losing_run: number; bad_losing_run: number;
+  points: number[]; fan: number[][];
+}
 export interface Setups { setups: Setup[]; strategies: Idea[] }
-export interface OpenTrade { id: number; symbol: string; name: string; strategy: string; timeframe: string; side: Side; volume: string; volume_name: string; entry: string; stop: string; target: string | null; trail: number; risk: string; opened_ts: number; decimals: number; note: string; reason: string; price: string | null; floating: string | null }
-export interface ClosedTrade { id: number; symbol: string; name: string; strategy: string; timeframe: string; side: Side; volume: string; entry: string; exit: string; opened_ts: number; closed_ts: number; exit_reason: string; gross: string; costs: string; net: string; r: number; note: string; reason: string; decimals: number }
+export interface OpenTrade { id: number; symbol: string; name: string; strategy: string; timeframe: string; side: Side; volume: string; volume_name: string; entry: string; stop: string; target: string | null; trail: number; half: string | null; half_ts: number; banked_gross: string; banked_costs: string; open_risk: string; score: number | null; risk: string; opened_ts: number; decimals: number; note: string; reason: string; price: string | null; floating: string | null }
+export interface ClosedTrade { id: number; symbol: string; name: string; strategy: string; timeframe: string; side: Side; volume: string; entry: string; exit: string; opened_ts: number; closed_ts: number; exit_reason: string; gross: string; costs: string; net: string; r: number; half_ts: number; score: number | null; note: string; reason: string; decimals: number }
 export interface Paper {
   ledger: "PAPER" | "PRACTICE";
   account: Account; open: OpenTrade[]; closed: ClosedTrade[]; curve: [number, string][];

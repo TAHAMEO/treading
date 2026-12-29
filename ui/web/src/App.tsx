@@ -1,17 +1,19 @@
 import { AnimatePresence, LayoutGroup, motion, MotionConfig } from "motion/react";
 import { Command } from "cmdk";
-import { BookOpen, CandlestickChart, FlaskConical, Home as HomeIcon, Layers, ListChecks, type LucideIcon, Moon, NotebookPen, OctagonX, Search, Settings as SettingsIcon, Sun, WifiOff } from "lucide-react";
+import { BookOpen, CandlestickChart, FlaskConical, Gauge, Home as HomeIcon, Layers, ListChecks, type LucideIcon, Moon, NotebookPen, OctagonX, Search, Settings as SettingsIcon, Sun, WifiOff } from "lucide-react";
 import { Component, type ReactNode, useEffect, useRef, useState } from "react";
 import { Chip, LiveNumber, Modal, Note, StatusChip, ToastCard } from "./design/components";
 import { SLIDE, spring, time } from "./design/motion";
 import { useCommand, useOverview } from "./lib/api";
 import { price } from "./lib/format";
 import { type Screen, useUi } from "./lib/store";
-import type { Instrument, Overview, Timeframe } from "./lib/types";
+import { TIMES } from "./lib/times";
+import type { Instrument, Overview } from "./lib/types";
 import { ChartScreen } from "./screens/Chart";
 import { FlowScreen } from "./screens/Flow";
 import { Gallery } from "./screens/Gallery";
 import { HomeScreen } from "./screens/Home";
+import { IndicatorsScreen } from "./screens/Indicators";
 import { PaperScreen } from "./screens/Paper";
 import { RecordsScreen } from "./screens/Records";
 import { ResearchScreen } from "./screens/Research";
@@ -19,11 +21,11 @@ import { SettingsScreen } from "./screens/Settings";
 import { SetupsScreen } from "./screens/Setups";
 
 const NAV: [Screen, string, LucideIcon][] = [
-  ["home", "Home", HomeIcon], ["chart", "Chart", CandlestickChart], ["flow", "Order flow", Layers], ["setups", "Setups", ListChecks],
+  ["home", "Home", HomeIcon], ["chart", "Chart", CandlestickChart], ["indicators", "Indicators", Gauge], ["flow", "Order flow", Layers], ["setups", "Setups", ListChecks],
   ["paper", "Paper trading", NotebookPen], ["research", "Research", FlaskConical], ["records", "Records", BookOpen], ["settings", "Settings", SettingsIcon],
 ];
 const VIEW: Record<Screen, (p: { o: Overview }) => ReactNode> = {
-  home: HomeScreen, chart: ChartScreen, flow: FlowScreen, setups: SetupsScreen, paper: PaperScreen, research: ResearchScreen, records: RecordsScreen, settings: SettingsScreen, gallery: Gallery,
+  home: HomeScreen, chart: ChartScreen, indicators: IndicatorsScreen, flow: FlowScreen, setups: SetupsScreen, paper: PaperScreen, research: ResearchScreen, records: RecordsScreen, settings: SettingsScreen, gallery: Gallery,
 };
 
 /** A crash in one screen leaves the rest of the app working. */
@@ -64,7 +66,7 @@ function Palette({ o }: { o: Overview | undefined }) {
           <Command.Empty>Nothing found.</Command.Empty>
           <Command.Group heading="Go to">{NAV.map(([id, name, Icon]) => <Command.Item key={id} value={`go ${name}`} onSelect={run(() => go(id))}><Icon size={16} />{name}</Command.Item>)}</Command.Group>
           <Command.Group heading="Market">{o?.instruments.map((i) => <Command.Item key={i.symbol} value={`market ${i.name} ${i.symbol}`} onSelect={run(() => set({ symbol: i.symbol }))}>{i.name}</Command.Item>)}</Command.Group>
-          <Command.Group heading="Timeframe">{(["1m", "5m", "15m", "1h", "4h", "1d"] as Timeframe[]).map((t) => <Command.Item key={t} value={`timeframe ${t}`} onSelect={run(() => { set({ timeframe: t }); go("chart"); })}>{t} chart</Command.Item>)}</Command.Group>
+          <Command.Group heading="Timeframe">{TIMES.map(([t, , name]) => <Command.Item key={t} value={`timeframe ${t} ${name}`} onSelect={run(() => { set({ timeframe: t }); go("chart"); })}>{name} chart</Command.Item>)}</Command.Group>
           <Command.Group heading="Commands">
             <Command.Item onSelect={run(() => void send("CONFIRM_NEWS", {}, "News calendar confirmed for today."))}>I checked today's news calendar</Command.Item>
             <Command.Item onSelect={run(() => set({ theme: theme === "dark" ? "light" : "dark" }))}>Switch to {theme === "dark" ? "light" : "dark"} theme</Command.Item>
@@ -136,7 +138,7 @@ export function App() {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); useUi.setState((s) => ({ palette: !s.palette })); }
-      if (e.altKey && /^[1-8]$/.test(e.key)) { e.preventDefault(); useUi.getState().go(NAV[Number(e.key) - 1]![0]); }
+      if (e.altKey && /^[1-9]$/.test(e.key)) { e.preventDefault(); useUi.getState().go(NAV[Number(e.key) - 1]![0]); }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);

@@ -35,7 +35,8 @@ def send(client, name, n, /, **payload):
     "path",
     ["overview", "chart/DEMO-GOLD/15m", "chart/XAUUSD/1d", "flow/DEMO-GOLD/5m", "heat/DEMO-GOLD", "live/XAUUSD",
      "evidence/DEMO-GOLD/1h", "evidence/XAUUSD/1d", "setups", "paper/PRACTICE", "paper/PAPER", "records", "research",
-     "large-traders", "diagnostics", "claude", "history-check/XAU-PERP"],
+     "large-traders", "diagnostics", "claude", "history-check/XAU-PERP",
+     "indicator-lines/DEMO-GOLD/15m/macd", "indicator-lines/XAUUSD/1h/engulfing"],
 )  # fmt: skip
 def test_every_page_answers_with_strict_json(client, path):
     r = client.get(f"/api/{path}")
@@ -43,7 +44,9 @@ def test_every_page_answers_with_strict_json(client, path):
     json.loads(r.text, parse_constant=lambda x: pytest.fail(f"{x} in the output"))
 
 
-@pytest.mark.parametrize("path", ["chart/NOPE/15m", "chart/DEMO-GOLD/2m", "nothing", "export/settings.csv"])
+@pytest.mark.parametrize(
+    "path", ["chart/NOPE/15m", "chart/DEMO-GOLD/2m", "indicator-lines/DEMO-GOLD/15m/magic", "nothing", "export/settings.csv"]
+)
 def test_unknown_things_are_refused(client, path):
     assert client.get(f"/api/{path}").status_code in (404, 422)
 

@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
-import type { ChartData, Diagnostics, Evidence, Flow, HeatRow, LargeTraders, Live, Overview, Paper, Plan, Records, Research, Setups, Study, Timeframe, TradeRow } from "./types";
+import type { ChartData, Diagnostics, Evidence, Expect, Flow, Frames, HeatRow, IndicatorLines, Indicators, LargeTraders, Live, Overview, Paper, Plan, Records, Research, Setups, Study, Timeframe, TradeRow } from "./types";
 import { useUi } from "./store";
 
 async function get<T>(path: string): Promise<T> {
@@ -31,6 +31,15 @@ function useExact<T extends { symbol?: string }>(path: string, every: number, ma
 export const useChart = (s: string, t: Timeframe) => useExact<ChartData>(`chart/${s}/${t}`, 2000, (d) => d.symbol === s && d.timeframe === t);
 export const useEvidence = (s: string, t: Timeframe) => useExact<Evidence>(`evidence/${s}/${t}`, 2000, (d) => d.symbol === s && d.timeframe === t);
 export const usePlan = (s: string, t: Timeframe) => useExact<Plan>(`plan/${s}/${t}`, 3000, (d) => d.symbol === s && d.timeframe === t);
+export const useFrames = (s: string) => useExact<Frames>(`frames/${s}`, 4000, (d) => d.symbol === s);
+export const useIndicators = (s: string, t: Timeframe) => useExact<Indicators>(`indicators/${s}/${t}`, 4000, (d) => d.symbol === s && d.timeframe === t);
+/** Asked for only while an indicator is shown on the chart. */
+export function useIndicatorLines(s: string, t: Timeframe, id: string | null) {
+  const { data: d } = useApi<IndicatorLines>(`indicator-lines/${s}/${t}/${id ?? ""}`, 4000, id !== null);
+  return id !== null && d?.symbol === s && d.timeframe === t && d.id === id ? d : undefined;
+}
+/** Drawn from results that never change while the app runs. */
+export const useExpect = (idea: string, risk: string) => useQuery({ queryKey: ["expect", idea, risk], queryFn: () => get<Expect>(`expect/${idea}?risk_pct=${risk}`), staleTime: Infinity, placeholderData: (old) => old });
 export function useFlow(s: string, t: "1m" | "5m" | "15m") {
   return useQuery({ queryKey: ["flow", s, t], queryFn: () => get<Flow>(`flow/${s}/${t}`), refetchInterval: 1500 });
 }

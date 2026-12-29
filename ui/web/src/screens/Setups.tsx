@@ -3,8 +3,9 @@ import { type SubmitEvent, useState } from "react";
 import { CheckRow, Chip, Empty, Field, Note, Panel, Skeleton, Stat } from "../design/components";
 import { useCommand, useSetups } from "../lib/api";
 import { useUi } from "../lib/store";
-import { ago, money, price, r } from "../lib/format";
+import { ago, money, price, r, share } from "../lib/format";
 import type { Overview, ResearchVerdict, Setup } from "../lib/types";
+import { worth } from "./Plan";
 import { EvidenceList, GroupSummary, useInstrument } from "./shared";
 
 const RESEARCH: Record<ResearchVerdict, [string, "ok" | "warn" | "lab" | ""]> = { PASSED: ["Passed research", "ok"], NOT_PROVEN: ["Not proven", "lab"], TOO_FEW_TRADES: ["Too few trades to know", "lab"], NOT_TESTED: ["Not tested yet", "lab"] };
@@ -17,19 +18,20 @@ function Detail({ s, now }: { s: Setup; now: number }) {
   const from = Number(s.live_entry ?? s.entry);
   const reward = s.target === null ? null : (s.target - from) / (from - s.stop);
   const { set, go } = useUi();
-  const show = () => { set({ symbol: s.symbol, timeframe: s.timeframe, idea: s.strategy }); go("chart"); };
+  const show = () => { set({ symbol: s.symbol, timeframe: s.timeframe, idea: s.strategy, indicatorOn: false }); go("chart"); };
+  const long = s.long_check && worth(s.long_check.all);
   const failed = s.checks.filter((c) => !c.passed);
   return (
     <div className="stack">
-      <Panel title={<><SideWord side={s.side} /> {s.instrument}, {s.timeframe}</>} label="Setup" actions={<>{s.simulated && <Chip tone="lab">Practice data</Chip>}<ResearchChip verdict={s.research} /></>}>
+      <Panel title={<><SideWord side={s.side} /> {s.instrument}, {s.timeframe}</>} label="Setup" actions={<>{s.simulated && <Chip tone="lab">Practice data</Chip>}{long && <Chip tone={long[1]}>{long[0]}</Chip>}</>}>
         <div className="stack">
           <div><p className={`verdict ${ok ? "ok" : "bad"}`}>{ok ? "ELIGIBLE for paper trading" : "BLOCKED"}</p><p className="muted">{ok ? "It passed every safety check. That is not a sign that it will win." : s.primary?.message}</p></div>
           <p>{s.strategy_name}. {s.reason}</p>
           <dl className="stats">
             <Stat label="Entry, about"><span className="num">{price(s.live_entry ?? s.entry, s.decimals)}</span></Stat><Stat label="Stop"><span className="num">{price(s.stop, s.decimals)}</span></Stat><Stat label="Target"><span className="num">{s.target === null ? "None" : price(s.target, s.decimals)}</span></Stat>
-            {reward !== null && <Stat label="Target against stop"><span className="num">{r(reward)}</span></Stat>}
+            {s.score !== null && <Stat label="Score"><span className="num">{share(s.score)}</span></Stat>}{reward !== null && <Stat label="Target against stop"><span className="num">{r(reward)}</span></Stat>}
           </dl>
-          {s.target === null && <p className="small muted">There is no target. The stop follows price and closes the trade when the move turns.</p>}
+          {s.half > 0 ? <p className="small muted">Half is closed at about <span className="num">{price(from + s.half * (from - s.stop), s.decimals)}</span>. Then the stop moves to the entry, and the rest follows price.</p> : s.target === null && <p className="small muted">There is no target. The stop follows price and closes the trade when the move turns.</p>}
           {s.size && <p className="small muted">Size <span className="num">{s.size.volume}</span> {s.volume_name}. If the stop is hit you lose about <span className="num">{money(s.size.loss_at_stop)}</span> USD, of which <span className="num">{money(s.size.cost_at_stop)}</span> is costs.</p>}
           <div className="row"><button className="btn solid" disabled={!ok || busy || s.taken} onClick={() => void send("TAKE_SETUP", { setup_id: s.id }, "Paper trade opened.")}>{s.taken ? "Paper trade taken" : "Open paper trade"}</button><button className="btn" onClick={show}><CandlestickChart size={16} />Show on the chart</button><span className="small faint">Expires in {ago(s.expires_ts - now)}</span></div>
           {!ok && failed.length > 1 && <p className="small muted">{failed.length} checks did not pass. The first one is the main reason.</p>}
@@ -76,7 +78,7 @@ export function SetupsScreen({ o }: { o: Overview }) {
         <div className="stack">
           {data && data.setups.length > 1 && <Panel title="Waiting" flush>{data.setups.map((x) => <button key={x.id} className="setup-row" aria-pressed={x.id === s?.id} onClick={() => pick(x.id)}><span><SideWord side={x.side} /> {x.instrument}, {x.timeframe}</span><Chip tone={x.verdict === "ELIGIBLE" ? "ok" : "bad"}>{x.verdict}</Chip><span className="small faint">{x.strategy_name}</span></button>)}</Panel>}
           <OwnTrade o={o} />
-          <Panel title="The ideas" help="setups"><div className="stack">{data?.strategies.map((i) => <div key={i.id}><h3>{i.name}</h3><p className="small muted">{i.idea} Candles: {i.timeframes.join(", ")}.</p></div>)}<Note>Trend follow came out ahead in the long check, but not on gold alone. The other two did not. None of them is sure to make money, so they are for practice.</Note></div></Panel>
+          <Panel title="The ideas" help="setups"><div className="stack">{data?.strategies.map((i) => <div key={i.id}><h3>{i.name}</h3><p className="small muted">{i.idea} Candles: {i.timeframes.join(", ")}.</p></div>)}<Note>Smart breakout and Trend follow came out ahead in the long check, but gold alone is not proven. The other two lost money and are here to learn from. None of them is sure to make money.</Note></div></Panel>
         </div>
       </div>
     </div>

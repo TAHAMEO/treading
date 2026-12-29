@@ -3,7 +3,7 @@ import type { Side } from "../lib/types";
 import type { Palette } from "./canvas";
 
 /** A trade drawn on the chart: still waited for, open now, or finished. */
-export interface TradeBox { kind: "wait" | "open" | "past"; side: Side; from: number | null; to: number | null; entry: number; stop: number; target: number | null; exit: number | null; r: number | null; label: string; stopLabel: string }
+export interface TradeBox { kind: "wait" | "open" | "past"; side: Side; from: number | null; to: number | null; entry: number; stop: number; target: number | null; half: number | null; exit: number | null; r: number | null; label: string; stopLabel: string }
 export interface Shade { from: number; to: number; low: number; high: number; up: boolean }
 interface Look { p: Palette; risk: string; gain: string; up: string; down: string; format: (v: number) => string }
 
@@ -61,7 +61,7 @@ export class TradeZones implements ISeriesPrimitive {
     if (!seen.length || !near.length || to < this.times.length - 1) return null;
     const low = Math.min(...seen.map((s) => s[0]));
     const high = Math.max(...seen.map((s) => s[1]));
-    const all = worthShowing(near.flatMap((b) => [b.entry, b.stop, ...(b.target === null ? [] : [b.target])]), low, high);
+    const all = worthShowing(near.flatMap((b) => [b.entry, b.stop, ...[b.target, b.half].filter((v) => v !== null)]), low, high);
     return { priceRange: { minValue: Math.min(low, ...all), maxValue: Math.max(high, ...all) } };
   }
 
@@ -90,7 +90,8 @@ export class TradeZones implements ISeriesPrimitive {
       if (b.kind === "past") continue;
       const [x0, x1] = this.span(b, width);
       this.fill(g, x0, x1, b.entry, b.stop, look.risk);
-      if (b.target !== null) this.fill(g, x0, x1, b.entry, b.target, look.gain);
+      const gain = b.target ?? b.half;
+      if (gain !== null) this.fill(g, x0, x1, b.entry, gain, look.gain);
     }
   }
 
@@ -153,11 +154,13 @@ export class TradeZones implements ISeriesPrimitive {
       }
       const stop = this.y(b.stop);
       const target = b.target === null ? null : this.y(b.target);
+      const half = b.half === null ? null : this.y(b.half);
       const out = b.side === "long" ? -9 : 9;
       const tx = width - 6;
       if (entry !== null) { rule(x0, x1, entry, p.ink, []); write(`${b.label} ${format(b.entry)}`, tx, freeSpot(entry + out, used), p.ink, "right"); }
       if (stop !== null) { rule(x0, x1, stop, p.bad, [5, 4]); write(`${b.stopLabel} ${format(b.stop)}`, tx, freeSpot(stop - out, used), p.ink, "right"); }
       if (target !== null && b.target !== null) { rule(x0, x1, target, p.ok, [5, 4]); write(`Target ${format(b.target)}`, tx, freeSpot(target + out, used), p.ink, "right"); }
+      if (half !== null && b.half !== null) { rule(x0, x1, half, p.ok, [5, 4]); write(`Take half ${format(b.half)}`, tx, freeSpot(half + out, used), p.ink, "right"); }
     }
   }
 

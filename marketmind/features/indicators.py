@@ -78,10 +78,11 @@ def directional(s: Series, w: int = 14) -> tuple[F, F, F]:
     return strength, plus, minus
 
 
-def supertrend(s: Series, w: int = 10, width: float = 3.0) -> F:
+def supertrend(s: Series, w: int = 10, width: float = 3.0) -> tuple[F, F]:
+    """Which way it points, and the line itself."""
     size = atr(s, w).tolist()
     high, low, close = s.high.tolist(), s.low.tolist(), s.close.tolist()
-    out = np.zeros(len(s))
+    out, line = np.zeros(len(s)), np.full(len(s), np.nan)
     top, bottom, way = float("inf"), float("-inf"), 1.0
     for i in range(1, len(s)):
         if not size[i] > 0:
@@ -93,13 +94,14 @@ def supertrend(s: Series, w: int = 10, width: float = 3.0) -> F:
             way, top = -1.0, middle + reach
         elif way < 0 and close[i] > top:
             way, bottom = 1.0, middle - reach
-        out[i] = way
-    return out
+        out[i], line[i] = way, bottom if way > 0 else top
+    return out, line
 
 
-def parabolic(s: Series, start: float = 0.02, limit: float = 0.2) -> F:
+def parabolic(s: Series, start: float = 0.02, limit: float = 0.2) -> tuple[F, F]:
+    """Which way it points, and the dots themselves."""
     high, low = s.high.tolist(), s.low.tolist()
-    out = np.ones(len(s))
+    out, dots = np.ones(len(s)), np.full(len(s), np.nan)
     way, best, dot, speed = 1, high[0], low[0], start
     for i in range(1, len(s)):
         dot += speed * (best - dot)
@@ -116,8 +118,8 @@ def parabolic(s: Series, start: float = 0.02, limit: float = 0.2) -> F:
                 way, dot, best, speed = 1, best, high[i], start
             elif low[i] < best:
                 best, speed = low[i], min(speed + start, limit)
-        out[i] = way
-    return out
+        out[i], dots[i] = way, dot
+    return out, dots
 
 
 def _middle(s: Series, w: int) -> F:
@@ -141,12 +143,16 @@ def _price_ema200(s: Series) -> F:
     return _crossed(s.close, ema(s.close, 200))
 
 
-def _macd(s: Series) -> F:
+def _macd_lines(s: Series) -> tuple[F, F]:
     line = ema(s.close, 12) - ema(s.close, 26)
     signal = np.full(len(s), np.nan)
     if len(s) > 34:
         signal[25:] = ema(line[25:], 9)
-    return _crossed(line, signal)
+    return line, signal
+
+
+def _macd(s: Series) -> F:
+    return _crossed(*_macd_lines(s))
 
 
 def _back_inside(x: F, low: float, high: float) -> F:
@@ -164,11 +170,16 @@ def _rsi2(s: Series) -> F:
     return _pick((x < 10) & (was >= 10), (x > 90) & (was <= 90))
 
 
-def _stochastic(s: Series) -> F:
+def _stochastic_lines(s: Series) -> tuple[F, F]:
     high, low = rolling_max(s.high, 14), rolling_min(s.low, 14)
     fast = sma(np.where(np.isnan(high), 50.0, 100 * _ratio(s.close - low, high - low)), 3)
     slow = np.full(len(s), np.nan)
     slow[2:] = sma(fast[2:], 3)
+    return fast, slow
+
+
+def _stochastic(s: Series) -> F:
+    fast, slow = _stochastic_lines(s)
     turn = _crossed(fast, slow)
     return _pick((turn > 0) & (fast < 20), (turn < 0) & (fast > 80))
 
@@ -185,33 +196,40 @@ def _band_return(s: Series) -> F:
 
 
 def _band_break(s: Series) -> F:
-    upper, lower = _bands(s)
+    return _outside(s, *_bands(s))
+
+
+def _outside(s: Series, upper: F, lower: F) -> F:
     return _new_state(_pick(s.close > upper, s.close < lower))
 
 
-def _keltner(s: Series) -> F:
+def _keltner_lines(s: Series) -> tuple[F, F]:
     middle, width = ema(s.close, 20), 2 * atr(s)
-    return _new_state(_pick(s.close > middle + width, s.close < middle - width))
+    return middle + width, middle - width
 
 
-def _channel(s: Series, w: int) -> F:
-    return _new_state(_pick(s.close > _before(rolling_max(s.high, w)), s.close < _before(rolling_min(s.low, w))))
+def _keltner(s: Series) -> F:
+    return _outside(s, *_keltner_lines(s))
+
+
+def _channel(s: Series, w: int) -> tuple[F, F]:
+    return _before(rolling_max(s.high, w)), _before(rolling_min(s.low, w))
 
 
 def _channel20(s: Series) -> F:
-    return _channel(s, 20)
+    return _outside(s, *_channel(s, 20))
 
 
 def _channel55(s: Series) -> F:
-    return _channel(s, 55)
+    return _outside(s, *_channel(s, 55))
 
 
 def _supertrend(s: Series) -> F:
-    return _flipped(supertrend(s))
+    return _flipped(supertrend(s)[0])
 
 
 def _parabolic(s: Series) -> F:
-    return _flipped(parabolic(s))
+    return _flipped(parabolic(s)[0])
 
 
 def _adx(s: Series) -> F:
@@ -219,7 +237,7 @@ def _adx(s: Series) -> F:
     return np.where(strength > 25, _crossed(plus, minus), 0.0)
 
 
-def _cci(s: Series) -> F:
+def _cci_line(s: Series) -> F:
     typical = (s.high + s.low + s.close) / 3
     x = np.full(len(s), np.nan)
     if len(s) >= 20:
@@ -229,6 +247,11 @@ def _cci(s: Series) -> F:
             mean = part.mean(axis=1)
             spread = np.abs(part - mean[:, None]).mean(axis=1)
             x[19 + a : 19 + a + len(part)] = _ratio(part[:, -1] - mean, 0.015 * spread)
+    return x
+
+
+def _cci(s: Series) -> F:
+    x = _cci_line(s)
     return _new_state(_pick(x > 100, x < -100))
 
 
@@ -236,18 +259,28 @@ def _momentum(s: Series) -> F:
     return _crossed(s.close, _shift(s.close, 12))
 
 
-def _ichimoku(s: Series) -> F:
+def _cloud(s: Series) -> tuple[F, F]:
     lead = _shift((_middle(s, 9) + _middle(s, 26)) / 2, 26)
     slow = _shift(_middle(s, 52), 26)
-    return _new_state(_pick(s.close > np.fmax(lead, slow), s.close < np.fmin(lead, slow)))
+    return lead, slow
 
 
-def _aroon(s: Series) -> F:
+def _ichimoku(s: Series) -> F:
+    lead, slow = _cloud(s)
+    return _outside(s, np.fmax(lead, slow), np.fmin(lead, slow))
+
+
+def _aroon_lines(s: Series) -> tuple[F, F]:
+    """How recent the last high and the last low are. 25 is this candle, 0 is 25 candles ago."""
     up, down = np.full(len(s), np.nan), np.full(len(s), np.nan)
     if len(s) >= 26:
         up[25:] = 25 - np.argmax(sliding_window_view(s.high, 26)[:, ::-1], axis=1)
         down[25:] = 25 - np.argmin(sliding_window_view(s.low, 26)[:, ::-1], axis=1)
-    return _crossed(up, down)
+    return up, down
+
+
+def _aroon(s: Series) -> F:
+    return _crossed(*_aroon_lines(s))
 
 
 def _engulfing(s: Series) -> F:
@@ -264,6 +297,13 @@ class Indicator:
     what: str
     signal: str
     fn: Callable[[Series], F]
+    lines: Callable[[Series], dict[str, F]]
+    levels: tuple[float, ...] | None = None
+    """Its own strip below the candles, with these marks. None: drawn over the candles."""
+
+
+def _pair(a: str, b: str, make: Callable[[Series], tuple[F, F]]) -> Callable[[Series], dict[str, F]]:
+    return lambda s: dict(zip((a, b), make(s), strict=True))
 
 
 T, R, B, C = "Trend", "Turning point", "Breakout", "Candle shape"
@@ -271,44 +311,64 @@ INDICATORS: dict[str, Indicator] = {
     i.id: i
     for i in (
         Indicator("ema_cross", "EMA 20 / 50 cross", T, "Two average prices, a quick one and a slow one.",
-                  "Buy when the quick average moves above the slow one, sell when below.", _ema_cross),
+                  "Buy when the quick average moves above the slow one, sell when below.", _ema_cross,
+                  lambda s: {"EMA 20": ema(s.close, 20), "EMA 50": ema(s.close, 50)}),
         Indicator("golden_cross", "Golden cross 50 / 200", T, "The same idea with much slower averages.",
-                  "Buy when the 50 average moves above the 200, sell when below.", _golden_cross),
+                  "Buy when the 50 average moves above the 200, sell when below.", _golden_cross,
+                  lambda s: {"Average 50": sma(s.close, 50), "Average 200": sma(s.close, 200)}),
         Indicator("price_ema200", "Price and EMA 200", T, "The long-term average price.",
-                  "Buy when price closes above it, sell when below.", _price_ema200),
+                  "Buy when price closes above it, sell when below.", _price_ema200,
+                  lambda s: {"EMA 200": ema(s.close, 200)}),
         Indicator("macd", "MACD", T, "How fast the quick average pulls away from the slow one.",
-                  "Buy when MACD moves above its signal line, sell when below.", _macd),
+                  "Buy when MACD moves above its signal line, sell when below.", _macd,
+                  _pair("MACD", "Signal", _macd_lines), (0,)),
         Indicator("adx", "ADX and DI", T, "How strong the trend is, and which side is pushing.",
-                  "When the trend is strong (above 25), follow the side that takes the lead.", _adx),
+                  "When the trend is strong (above 25), follow the side that takes the lead.", _adx,
+                  lambda s: dict(zip(("ADX", "DI+", "DI-"), directional(s), strict=True)), (25,)),
         Indicator("supertrend", "Supertrend", T, "A line that trails price at three times its usual move.",
-                  "Buy when price closes above the line, sell when below.", _supertrend),
+                  "Buy when price closes above the line, sell when below.", _supertrend,
+                  lambda s: {"Supertrend": supertrend(s)[1]}),
         Indicator("parabolic", "Parabolic SAR", T, "Dots that follow price and speed up.",
-                  "Buy or sell when price touches the dots and they change sides.", _parabolic),
+                  "Buy or sell when price touches the dots and they change sides.", _parabolic,
+                  lambda s: {"SAR": parabolic(s)[1]}),
         Indicator("ichimoku", "Ichimoku cloud", T, "A band built from old highs and lows.",
-                  "Buy when price leaves the cloud upwards, sell when downwards.", _ichimoku),
+                  "Buy when price leaves the cloud upwards, sell when downwards.", _ichimoku,
+                  _pair("Cloud, quick", "Cloud, slow", _cloud)),
         Indicator("aroon", "Aroon", T, "How long ago the last high and the last low were.",
-                  "Buy when the newest high is more recent than the newest low, sell the other way.", _aroon),
+                  "Buy when the newest high is more recent than the newest low, sell the other way.", _aroon,
+                  _pair("Newest high", "Newest low", _aroon_lines), (0, 25)),
         Indicator("momentum", "Momentum (ROC 12)", T, "Price now against 12 candles ago.",
-                  "Buy when it turns positive, sell when it turns negative.", _momentum),
+                  "Buy when it turns positive, sell when it turns negative.", _momentum,
+                  lambda s: {"ROC 12, %": 100 * (_ratio(s.close, _shift(s.close, 12)) - 1)}, (0,)),
         Indicator("rsi14", "RSI 14", R, "Whether price rose or fell too much, from 0 to 100.",
-                  "Buy when it climbs back above 30, sell when it drops back below 70.", _rsi14),
+                  "Buy when it climbs back above 30, sell when it drops back below 70.", _rsi14,
+                  lambda s: {"RSI 14": rsi(s.close, 14)}, (30, 70)),
         Indicator("rsi2", "RSI 2", R, "The same, but very quick.",
-                  "Buy a sharp dip (below 10), sell a sharp jump (above 90).", _rsi2),
+                  "Buy a sharp dip (below 10), sell a sharp jump (above 90).", _rsi2,
+                  lambda s: {"RSI 2": rsi(s.close, 2)}, (10, 90)),
         Indicator("stochastic", "Stochastic", R, "Where price is inside its recent range.",
-                  "Buy when it turns up from below 20, sell when it turns down from above 80.", _stochastic),
+                  "Buy when it turns up from below 20, sell when it turns down from above 80.", _stochastic,
+                  _pair("Quick", "Slow", _stochastic_lines), (20, 80)),
         Indicator("band_return", "Bollinger return", R, "Two bands that hold most of the usual movement.",
-                  "Buy when price falls out below and comes back inside, sell the other way.", _band_return),
+                  "Buy when price falls out below and comes back inside, sell the other way.", _band_return,
+                  _pair("Upper band", "Lower band", _bands)),
         Indicator("cci", "CCI", B, "How far price is from its average, compared with usual.",
-                  "Buy above 100, sell below -100.", _cci),
+                  "Buy above 100, sell below -100.", _cci,
+                  lambda s: {"CCI": _cci_line(s)}, (-100, 100)),
         Indicator("band_break", "Bollinger break", B, "The same two bands, used the other way round.",
-                  "Buy when price closes above the upper band, sell below the lower one.", _band_break),
+                  "Buy when price closes above the upper band, sell below the lower one.", _band_break,
+                  _pair("Upper band", "Lower band", _bands)),
         Indicator("keltner", "Keltner break", B, "Bands at twice the usual candle size.",
-                  "Buy when price closes above the upper band, sell below the lower one.", _keltner),
+                  "Buy when price closes above the upper band, sell below the lower one.", _keltner,
+                  _pair("Upper band", "Lower band", _keltner_lines)),
         Indicator("channel20", "20-candle breakout", B, "The highest and lowest price of 20 candles.",
-                  "Buy a close above the high, sell a close below the low.", _channel20),
+                  "Buy a close above the high, sell a close below the low.", _channel20,
+                  _pair("High of 20", "Low of 20", lambda s: _channel(s, 20))),
         Indicator("channel55", "55-candle breakout", B, "The highest and lowest price of 55 candles. Our ideas start here.",
-                  "Buy a close above the high, sell a close below the low.", _channel55),
+                  "Buy a close above the high, sell a close below the low.", _channel55,
+                  _pair("High of 55", "Low of 55", lambda s: _channel(s, 55))),
         Indicator("engulfing", "Engulfing candle", C, "A candle that swallows the one before it.",
-                  "Buy a rising one after a falling candle, sell the other way.", _engulfing),
+                  "Buy a rising one after a falling candle, sell the other way.", _engulfing,
+                  lambda _: {}),
     )
 }  # fmt: skip

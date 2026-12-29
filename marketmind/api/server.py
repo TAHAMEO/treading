@@ -21,6 +21,7 @@ from marketmind.api import claude_setup, views
 from marketmind.core.instruments import INSTRUMENTS
 from marketmind.engine.app import Engine
 from marketmind.engine.commands import Commands
+from marketmind.features.indicators import INDICATORS
 from marketmind.ledger.ledger import LedgerName
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -95,6 +96,12 @@ def create_app(engine: Engine) -> FastAPI:
     @app.get("/api/indicators/{symbol}/{timeframe}")
     async def indicators(symbol: SymbolParam, timeframe: Timeframe) -> dict[str, Any]:
         return views.indicators(engine, symbol, timeframe)
+
+    @app.get("/api/indicator-lines/{symbol}/{timeframe}/{indicator}")
+    async def indicator_lines(symbol: SymbolParam, timeframe: Timeframe, indicator: str) -> dict[str, Any]:
+        if indicator not in INDICATORS:
+            raise HTTPException(404, "There is no such indicator.")
+        return views.indicator_lines(engine, symbol, timeframe, indicator)
 
     @app.get("/api/frames/{symbol}")
     async def frames(symbol: SymbolParam) -> dict[str, Any]:

@@ -9,6 +9,7 @@ import type { ClosedTrade, OpenTrade } from "../lib/types";
 import { WinLoss } from "./Plan";
 import { SideWord } from "./Setups";
 
+const IDEAS: Record<string, string> = { smart_breakout: "Smart breakout", trend_follow: "Trend follow", squeeze_breakout: "Squeeze breakout", sweep_reversal: "Sweep and return", own: "Your own" };
 const EXIT: Record<string, string> = { STOP: "Stop", TARGET: "Target", TIME: "Time limit", MANUAL: "You closed it" };
 
 function Deposit({ ledger, first }: { ledger: string; first: boolean }) {
@@ -30,7 +31,7 @@ function Open({ trades }: { trades: OpenTrade[] }) {
   return (
     <div className="table-wrap"><table>
       <thead><tr><th>Trade</th><th className="right">Size</th><th className="right">Entry</th><th className="right">Now</th><th className="right">Stop</th><th className="right">Target</th><th className="right">Result, USD</th><th /></tr></thead>
-      <tbody>{trades.map((t) => <tr key={t.id}><td><SideWord side={t.side} /> {t.name}<div className="tiny faint">{atShort(t.opened_ts)}</div></td><td className="right num">{quantity(t.volume)}</td><td className="right num">{price(t.entry, t.decimals)}</td><td className="right num">{price(t.price, t.decimals)}</td><td className="right num">{price(t.stop, t.decimals)}</td><td className="right num">{t.target === null ? <span className="small faint">Stop follows</span> : price(t.target, t.decimals)}</td><td className="right"><Result value={t.floating} /></td><td className="right"><button className="btn sm" disabled={busy} onClick={() => void send("CLOSE_TRADE", { trade_id: t.id })}>Close now</button></td></tr>)}</tbody>
+      <tbody>{trades.map((t) => <tr key={t.id}><td><SideWord side={t.side} /> {t.name}<div className="tiny faint">{IDEAS[t.strategy] ?? t.strategy}{t.score !== null && `, score ${share(t.score)}`}</div><div className="tiny faint">{atShort(t.opened_ts)}</div></td><td className="right num">{quantity(t.volume)}</td><td className="right num">{price(t.entry, t.decimals)}</td><td className="right num">{price(t.price, t.decimals)}</td><td className="right num">{price(t.stop, t.decimals)}</td><td className="right num">{t.half_ts ? <span className="small"><Chip tone="ok">Half closed</Chip></span> : t.half !== null ? <><span className="small faint">Half at</span> {price(t.half, t.decimals)}</> : t.target === null ? <span className="small faint">Stop follows</span> : price(t.target, t.decimals)}</td><td className="right"><Result value={t.floating} /></td><td className="right"><button className="btn sm" disabled={busy} onClick={() => void send("CLOSE_TRADE", { trade_id: t.id })}>Close now</button></td></tr>)}</tbody>
     </table></div>
   );
 }
@@ -43,10 +44,19 @@ function Closed({ trades }: { trades: ClosedTrade[] }) {
     <>
       <div className="table-wrap" style={{ maxHeight: 420, overflow: "auto" }} tabIndex={0} role="region" aria-label="Finished trades"><table>
         <thead><tr><th>Trade</th><th>Closed</th><th>Why</th><th className="right">Entry</th><th className="right">Exit</th><th className="right">Costs</th><th className="right">Result, USD</th><th className="right">Result</th><th /></tr></thead>
-        <tbody>{trades.map((x) => <tr key={x.id} aria-selected={x.id === open}><td><SideWord side={x.side} /> {x.name}</td><td className="num faint">{atShort(x.closed_ts)}</td><td>{EXIT[x.exit_reason] ?? x.exit_reason}</td><td className="right num">{price(x.entry, x.decimals)}</td><td className="right num">{price(x.exit, x.decimals)}</td><td className="right num">{money(x.costs)}</td><td className="right"><Result value={x.net} /></td><td className="right"><Result value={x.r} text={r(x.r)} /></td><td className="right"><button className="btn sm" aria-expanded={x.id === open} onClick={() => setOpen(x.id === open ? null : x.id)}>{x.note ? "Note" : "Add note"}</button></td></tr>)}</tbody>
+        <tbody>{trades.map((x) => <tr key={x.id} aria-selected={x.id === open}><td><SideWord side={x.side} /> {x.name}<div className="tiny faint">{IDEAS[x.strategy] ?? x.strategy}, {x.timeframe}</div></td><td className="num faint">{atShort(x.closed_ts)}</td><td>{EXIT[x.exit_reason] ?? x.exit_reason}{x.half_ts > 0 && <div className="tiny faint">Half closed early</div>}</td><td className="right num">{price(x.entry, x.decimals)}</td><td className="right num">{price(x.exit, x.decimals)}</td><td className="right num">{money(x.costs)}</td><td className="right"><Result value={x.net} /></td><td className="right"><Result value={x.r} text={r(x.r)} /></td><td className="right"><button className="btn sm" aria-expanded={x.id === open} onClick={() => setOpen(x.id === open ? null : x.id)}>{x.note ? "Note" : "Add note"}</button></td></tr>)}</tbody>
       </table></div>
       {t && <div style={{ padding: 16, borderTop: "1px solid var(--line)" }}><Journal key={t.id} t={t} /></div>}
     </>
+  );
+}
+
+/** Which ideas earned and which lost, in this account only. */
+function ByIdea({ trades }: { trades: ClosedTrade[] }) {
+  const ids = [...new Set(trades.map((t) => t.strategy))];
+  return (
+    <div className="table-wrap"><table><thead><tr><th>Idea</th><th className="right">Trades</th><th className="right">Won</th><th className="right">Average</th><th className="right">Result, USD</th></tr></thead>
+      <tbody>{ids.map((id) => { const own = trades.filter((t) => t.strategy === id); const sum = own.reduce((a, t) => a + Number(t.net), 0); return <tr key={id}><td>{IDEAS[id] ?? id}</td><td className="right num">{own.length}</td><td className="right num">{share(own.filter((t) => Number(t.net) > 0).length / own.length)}</td><td className="right"><Result value={own.reduce((a, t) => a + t.r, 0) / own.length} text={r(own.reduce((a, t) => a + t.r, 0) / own.length)} /></td><td className="right"><Result value={sum} /></td></tr>; })}</tbody></table></div>
   );
 }
 
@@ -69,7 +79,7 @@ export function PaperScreen() {
         </Panel>
         <Panel title="Open trades" flush><Open trades={d.open} /></Panel>
         <Panel title="Finished trades" flush actions={<a className="btn sm" style={{ color: "inherit", textDecoration: "none" }} href="/api/export/trades.csv" download><Download size={14} />Spreadsheet</a>}><Closed trades={d.closed} /></Panel>
-        <div className="cols main-side"><Panel title="Balance over time" help="curve" flush>{curve[0]!.points.length > 1 ? <LineChart series={curve} height={220} format={money} label="Balance over time" /> : <Empty>The line starts after your first finished trade.</Empty>}</Panel><Panel title="Money"><Deposit ledger={account} first={false} /></Panel></div>
+        <div className="cols main-side"><Panel title="Balance over time" help="curve" flush>{curve[0]!.points.length > 1 ? <LineChart series={curve} height={220} format={money} label="Balance over time" /> : <Empty>The line starts after your first finished trade.</Empty>}</Panel><div className="stack">{d.closed.length > 0 && <Panel title="By idea" flush><ByIdea trades={d.closed} /></Panel>}<Panel title="Money"><Deposit ledger={account} first={false} /></Panel></div></div>
       </>}
     </div>
   );

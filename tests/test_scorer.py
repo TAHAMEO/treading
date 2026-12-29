@@ -369,16 +369,56 @@ def test_indicators_against_the_plain_textbook_way():
 def test_supertrend_and_parabolic_stay_on_the_right_side_of_price():
     s = walk(1500, 3)
     size = atr(s, 10)
-    way = ind.supertrend(s)
+    way, line = ind.supertrend(s)
     turns = np.flatnonzero((way[1:] != way[:-1]) & (way[:-1] != 0)) + 1
     assert len(turns) > 10 and not way[: np.flatnonzero(size > 0)[0]].any()
     for i in turns:
         assert (s.close[i] - s.close[i - 1]) * way[i] > 0, "it turns with price"
-    dots = ind.parabolic(s)
+    known = way != 0
+    assert ((s.close - line)[known] * way[known] >= 0).all(), "the line is drawn on the side it stands for"
+    dots, spots = ind.parabolic(s)
     turns = np.flatnonzero(dots[1:] != dots[:-1]) + 1
+    gap = np.where(dots > 0, s.low, -s.high) - spots * dots
+    # On the candle where it turns, the dot starts at the old extreme, which that same candle may have passed.
+    assert (np.delete(gap, [0, *turns]) >= -1e-9).all()
     assert len(turns) > 50
     for a, b in pairwise(turns):
         assert b - a >= 1 and dots[a] == -dots[b]
+
+
+@pytest.mark.parametrize("name", ind.INDICATORS)
+def test_the_drawn_lines_explain_the_signals_and_never_look_ahead(name):
+    s = walk(700, 21)
+    i = ind.INDICATORS[name]
+    lines, found = i.lines(s), np.nan_to_num(i.fn(s))
+    for k, v in i.lines(s.cut(500)).items():
+        assert len(lines[k]) == 700 and np.isfinite(lines[k][300:]).all()
+        np.testing.assert_array_equal(v, lines[k][:500], k)
+    if name == "engulfing":
+        assert not lines
+        return
+    assert (i.levels is not None) == (name in ["macd", "adx", "aroon", "momentum", "rsi14", "rsi2", "stochastic", "cci"])
+    x = list(lines.values())
+    if name in ("ema_cross", "golden_cross", "macd", "aroon"):
+        above, below = x[0] > x[1], x[0] < x[1]
+    elif name == "adx":
+        above, below = x[1] > x[2], x[1] < x[2]
+    elif name in ("rsi14", "rsi2", "stochastic"):
+        low, high = i.levels
+        was = np.roll(x[0], 1)
+        above, below = (np.minimum(x[0], was) < low), (np.maximum(x[0], was) > high)
+    elif name == "momentum":
+        above, below = x[0] > 0, x[0] < 0
+    elif name == "cci":
+        above, below = x[0] > 100, x[0] < -100
+    elif name == "band_return":
+        above, below = s.close < (x[0] + x[1]) / 2, s.close > (x[0] + x[1]) / 2
+    else:
+        above, below = s.close > np.max(x, axis=0), s.close < np.min(x, axis=0)
+        if name == "parabolic":
+            above, below = s.high > x[0], s.low < x[0]
+    assert (found[300:] != 0).any()
+    assert above[300:][found[300:] > 0].all() and below[300:][found[300:] < 0].all()
 
 
 def test_each_indicator_is_judged_in_the_same_simple_way():

@@ -40,5 +40,3 @@ export function EvidenceList({ readings }: { readings: Reading[] }) {
     </section>
   ));
 }
-
-export const TIMEFRAME_OPTIONS = [["1m", "1m"], ["5m", "5m"], ["15m", "15m"], ["1h", "1h"], ["4h", "4h"], ["1d", "1D"]] as const;

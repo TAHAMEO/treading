@@ -1,6 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
-import type { OpenTrade, PlanFit } from "../lib/types";
+import type { LongResult, OpenTrade, PlanFit } from "../lib/types";
 
 vi.mock("lightweight-charts", () => ({}));
 const { freeSpot, indexAt, worthShowing } = await import("./zones");
@@ -8,12 +8,12 @@ const { boxes } = await import("../screens/Plan");
 
 const HOUR = 3_600_000;
 const idea = (x: Partial<PlanFit> = {}): PlanFit => ({
-  id: "trend_follow", name: "Trend follow", idea: "", timeframes: ["4h"], research: "NOT_TESTED", fits: true, text: "", signal: false, running: null, since: 0, long_check: null, auto: true,
-  levels: [{ side: "long", price: 110, stop: 100, target: null }, { side: "short", price: 90, stop: 100, target: null }],
-  trades: [{ side: "long", from: 0, to: 2 * HOUR, entry: 100, exit: 104, stop: 98, r: 1.5, reason: "STOP" }, { side: "short", from: 3 * HOUR, to: 5 * HOUR, entry: 100, exit: 101, stop: 101, r: -1, reason: "STOP" }],
+  id: "trend_follow", name: "Trend follow", idea: "", timeframes: ["4h"], research: "NOT_TESTED", fits: true, text: "", signal: false, running: null, since: 0, long_check: {} as LongResult, last_break: null, auto: true,
+  levels: [{ side: "long", price: 110, stop: 100, target: null, half: null }, { side: "short", price: 90, stop: 100, target: null, half: null }],
+  trades: [{ side: "long", from: 0, to: 2 * HOUR, entry: 100, exit: 104, stop: 98, r: 1.5, reason: "STOP", half_ts: null }, { side: "short", from: 3 * HOUR, to: 5 * HOUR, entry: 100, exit: 101, stop: 101, r: -1, reason: "STOP", half_ts: null }],
   score: { trades: 2, wins: 1, losses: 1, win_rate: 0.5, average_win: 1.5, average_loss: -1, mean_r: 0.25, total_r: 0.5 }, ...x,
 });
-const own = { id: 7, strategy: "trend_follow", side: "long", opened_ts: HOUR, entry: "105", stop: "101", target: null } as OpenTrade;
+const own = { id: 7, strategy: "trend_follow", side: "long", opened_ts: HOUR, entry: "105", stop: "101", target: null, half: null, half_ts: 0 } as OpenTrade;
 const all = { plan: true, past: true };
 const kinds = (b: { kind: string; label: string }[]) => b.map((x) => `${x.kind} ${x.label}`);
 
@@ -29,12 +29,17 @@ describe("what the chart draws", () => {
     expect(kinds(boxes(idea({ id: "sweep_reversal", trades: [] }), [], HOUR, null, all))).toEqual(["wait Buy back above", "wait Sell back below"]);
   });
   it("draws the owner's own trade instead of the rule's trade or its levels", () => {
-    const running = { side: "long" as const, from: 0, to: HOUR, entry: 100, exit: 103, stop: 99, r: 0.5, reason: "OPEN" };
+    const running = { side: "long" as const, from: 0, to: HOUR, entry: 100, exit: 103, stop: 99, r: 0.5, reason: "OPEN", half_ts: null };
     expect(kinds(boxes(idea({ running, levels: [], trades: [] }), [], HOUR, null, all))).toEqual(["open Rule bought"]);
     const got = boxes(idea({ running, trades: [] }), [own], HOUR, null, all);
     expect(kinds(got)).toEqual(["open Paper trade 7"]);
     expect([got[0]!.entry, got[0]!.stop, got[0]!.target]).toEqual([105, 101, null]);
     expect(kinds(boxes(idea({ trades: [] }), [{ ...own, strategy: "own" }], HOUR, null, all))).toEqual(["wait Buy above", "wait Sell below", "open Paper trade 7"]);
+  });
+  it("shows where half is closed, until it has been", () => {
+    const [level] = idea().levels;
+    expect(boxes(idea({ levels: [{ ...level!, half: 115 }], trades: [] }), [], HOUR, null, all).map((b) => b.half)).toEqual([115]);
+    expect(boxes(undefined, [{ ...own, half: "107" }, { ...own, half: "107", half_ts: 5 }], HOUR, null, all).map((b) => b.half)).toEqual([107, null]);
   });
   it("shows nothing from the future in replay", () => {
     void fc.assert(fc.property(fc.integer({ min: 0, max: 8 * HOUR }), (now) => {

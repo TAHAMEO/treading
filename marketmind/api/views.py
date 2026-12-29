@@ -153,6 +153,18 @@ def indicators(e: Engine, symbol: str, timeframe: str) -> dict[str, Any]:
     )  # fmt: skip
 
 
+def indicator_lines(e: Engine, symbol: str, timeframe: str, indicator: str) -> dict[str, Any]:
+    """What one indicator looks like on the candles of one chart, from the code that was tested."""
+    a, ind = e.analysis(symbol, timeframe), INDICATORS[indicator]
+    lines = ind.lines(a.context.s) if a else {}
+    return page(
+        {
+            "symbol": symbol, "timeframe": timeframe, "id": indicator, "levels": ind.levels,
+            "ts": a.context.s.ts[-CHART_BARS:] if a else [], "lines": {k: v[-CHART_BARS:] for k, v in lines.items()},
+        }
+    )  # fmt: skip
+
+
 FRAME_NAMES = tuple(t for t in TIMEFRAMES if t != "1m")
 
 
@@ -261,7 +273,9 @@ def setups(e: Engine) -> dict[str, Any]:
     now = now_ms()
     verdicts = _latest_verdicts(e)
     out = []
-    for s in sorted(e.setups.values(), key=lambda x: (-x.created_ts, x.id)):
+    # Ideas that came out ahead first, then the newest.
+    ahead = {s.id: plans.earned(s.strategy, e.states[s.symbol].inst) for s in e.setups.values()}
+    for s in sorted(e.setups.values(), key=lambda x: (not ahead[x.id], -x.created_ts, x.id)):
         g = e.judge(s, now)
         strategy = STRATEGIES[s.strategy]
         readings = e.readings(s.symbol, s.timeframe, now)

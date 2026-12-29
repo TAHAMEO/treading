@@ -2,8 +2,8 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { Timeframe } from "./types";
 
-export type Screen = "home" | "chart" | "flow" | "setups" | "paper" | "research" | "records" | "settings" | "gallery";
-const SCREENS: Screen[] = ["home", "chart", "flow", "setups", "paper", "research", "records", "settings", "gallery"];
+export type Screen = "home" | "chart" | "indicators" | "flow" | "setups" | "paper" | "research" | "records" | "settings" | "gallery";
+const SCREENS: Screen[] = ["home", "chart", "indicators", "flow", "setups", "paper", "research", "records", "settings", "gallery"];
 export type OverlayName = "bands" | "averages" | "structure" | "zones" | "value" | "keltner" | "donchian" | "plan" | "past";
 export type Accent = "iris" | "teal" | "rose" | "gold";
 export const ACCENTS: [Accent, string][] = [["iris", "Iris"], ["teal", "Teal"], ["rose", "Rose"], ["gold", "Gold"]];
@@ -12,7 +12,7 @@ export interface Toast { id: string; kind: string; text: string }
 const OVERLAYS: Record<OverlayName, boolean> = { plan: true, past: true, bands: false, averages: false, structure: false, zones: false, value: false, keltner: false, donchian: false };
 
 interface Ui {
-  screen: Screen; symbol: string; timeframe: Timeframe; theme: "dark" | "light"; motion: boolean; expert: boolean; welcomed: boolean; account: "PAPER" | "PRACTICE"; idea: string; accent: Accent;
+  screen: Screen; symbol: string; timeframe: Timeframe; theme: "dark" | "light"; motion: boolean; expert: boolean; welcomed: boolean; account: "PAPER" | "PRACTICE"; idea: string; indicator: string; indicatorOn: boolean; accent: Accent;
   overlays: Record<OverlayName, boolean>; palette: boolean; drawer: boolean; toasts: Toast[]; solid: boolean;
   go: (s: Screen) => void; set: (x: Partial<Ui>) => void; toggle: (o: OverlayName) => void; toast: (kind: string, text: string, id?: string) => void; dismiss: (id: string) => void;
 }
@@ -25,7 +25,7 @@ const fromHash = (): Screen => {
 export const useUi = create<Ui>()(
   persist(
     (set) => ({
-      screen: fromHash(), symbol: "XAU-PERP", timeframe: "4h", theme: "dark", motion: true, expert: false, welcomed: false, account: "PRACTICE", idea: "trend_follow", accent: "iris",
+      screen: fromHash(), symbol: "XAU-PERP", timeframe: "4h", theme: "dark", motion: true, expert: false, welcomed: false, account: "PRACTICE", idea: "smart_breakout", indicator: "channel55", indicatorOn: false, accent: "iris",
       overlays: OVERLAYS,
       palette: false, drawer: false, toasts: [], solid: false,
       go: (screen) => {
@@ -40,10 +40,10 @@ export const useUi = create<Ui>()(
     }),
     {
       name: "marketmind",
-      version: 2,
-      // Version 2 of the chart leads with the trade zones. Everything else the owner chose stays.
-      migrate: (old) => ({ ...(old as Ui), overlays: OVERLAYS }),
-      partialize: ({ symbol, timeframe, theme, motion, expert, welcomed, account, overlays, idea, accent }) => ({ symbol, timeframe, theme, motion, expert, welcomed, account, overlays, idea, accent }),
+      version: 3,
+      // Version 2 of the chart leads with the trade zones, version 3 with the scored idea. Everything else the owner chose stays.
+      migrate: (old, version) => ({ ...(old as Ui), idea: "smart_breakout", ...(version < 2 ? { overlays: OVERLAYS } : {}) }),
+      partialize: ({ symbol, timeframe, theme, motion, expert, welcomed, account, overlays, idea, indicator, indicatorOn, accent }) => ({ symbol, timeframe, theme, motion, expert, welcomed, account, overlays, idea, indicator, indicatorOn, accent }),
     },
   ),
 );

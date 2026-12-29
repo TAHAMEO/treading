@@ -5,7 +5,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { atMinute, atShort, atUtcDay, DASH, price as fmtPrice, amount } from "../lib/format";
 import { type OverlayName, useUi } from "../lib/store";
-import type { BarRow, ChartData, StructureEvent } from "../lib/types";
+import type { BarRow, ChartData, IndicatorLines, StructureEvent } from "../lib/types";
 import { readPalette } from "./canvas";
 import { type TradeBox, TradeZones } from "./zones";
 
@@ -36,11 +36,13 @@ const TEXT_GAP = 9;
 /** Words only where they fit. Every mark also appears in the table below the chart. */
 const roomy = (all: StructureEvent[], i: number, step: number) => (all[i + 1]?.confirm_ts ?? Infinity) - all[i]!.confirm_ts > TEXT_GAP * step;
 
-interface Props { data: ChartData; minute?: BarRow; height: number; decimals: number; replay: number | null; levels: { price: number; title: string }[]; trades: TradeBox[] }
+interface Props { data: ChartData; minute?: BarRow; height: number; decimals: number; replay: number | null; levels: { price: number; title: string }[]; trades: TradeBox[]; indicator?: IndicatorLines }
 const FUTURE = 22;
 const SHOWN = 130;
+const STRIP = 130;
+export const INDICATOR_TONES = ["info", "lab", "ink2"] as const;
 
-export function PriceChart({ data, height, decimals, replay, levels, trades, minute }: Props) {
+export function PriceChart({ data, height, decimals, replay, levels, trades, minute, indicator }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const chart = useRef<{ api: IChartApi; candles: ISeriesApi<"Candlestick">; lines: ISeriesApi<"Line">[]; volume: ISeriesApi<"Histogram">; marks: ISeriesMarkersPluginApi<Time>; zones: TradeZones } | null>(null);
   const daily = data.timeframe === "1d";
@@ -132,6 +134,34 @@ export function PriceChart({ data, height, decimals, replay, levels, trades, min
       chart.current?.lines[i]?.setData(rows);
     });
   }, [data.lines, lineTs, overlays, lastTs, decimals, daily]);
+
+  // One indicator: over the candles when it is a price, in its own strip below when it is not.
+  const shape = indicator && JSON.stringify([indicator.id, indicator.levels, Object.keys(indicator.lines)]);
+  const own = useRef<ISeriesApi<"Line">[]>([]);
+  useEffect(() => {
+    const c = chart.current;
+    if (!c || !shape) return;
+    const p = readPalette();
+    const [id, marks, names] = JSON.parse(shape) as [string, number[] | null, string[]];
+    const dots = id === "parabolic";
+    const made = names.map((title, i) => c.api.addSeries(LineSeries, {
+      color: p[INDICATOR_TONES[i] ?? "ink3"], lineWidth: 2, priceLineVisible: false, lastValueVisible: marks !== null, crosshairMarkerVisible: false, title: "",
+      ...(dots ? { lineVisible: false, pointMarkersVisible: true, pointMarkersRadius: 2 } : {}), ...(title === "ADX" ? { lineWidth: 1 } : {}),
+      ...(marks ? { priceFormat: { type: "price", precision: 1, minMove: 0.1 } } : {}),
+    }, marks ? 1 : 0));
+    marks?.forEach((v) => made[0]?.createPriceLine({ price: v, color: p.ink3, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: "" }));
+    if (marks) c.api.panes()[1]?.setHeight(STRIP);
+    own.current = made;
+    return () => { own.current = []; if (chart.current === c) made.forEach((s) => c.api.removeSeries(s)); };
+  }, [shape, theme, decimals, daily]);
+  useEffect(() => {
+    if (!indicator) return;
+    Object.values(indicator.lines).forEach((values, i) => {
+      const rows: (LineData | WhitespaceData)[] = [];
+      indicator.ts.forEach((t, k) => { const v = values[k]; if (t <= lastTs) rows.push(v === null || v === undefined ? { time: sec(t) } : { time: sec(t), value: v }); });
+      own.current[i]?.setData(rows);
+    });
+  }, [indicator, shape, lastTs, theme, decimals, daily]);
 
   const now = replay ?? Number.MAX_SAFE_INTEGER;
   const events = useMemo(() => knownAt(data.events, now), [data.events, now]);

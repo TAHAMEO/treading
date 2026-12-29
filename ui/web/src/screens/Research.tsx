@@ -4,8 +4,9 @@ import { LineChart, type LineSeries } from "../charts/line";
 import { CheckRow, Empty, Field, Note, Panel, Skeleton } from "../design/components";
 import { useCommand, useResearch, useStudy } from "../lib/api";
 import { atDay, atShort, price, r, share } from "../lib/format";
+import { TIME_NAMES } from "../lib/times";
 import type { Research, RunName, Study, StudyLine, Timeframe } from "../lib/types";
-import { LongCheckPanel, TIME_NAMES } from "./Plan";
+import { ExpectPanel, LongCheckPanel } from "./LongCheck";
 import { ResearchChip } from "./Setups";
 
 const ROWS: [RunName, LineSeries["tone"]][] = [["idea", "main"], ["without_filter", "quiet"], ["simple_breakout", "quiet2"], ["coin_flip", "quiet3"]];
@@ -49,7 +50,6 @@ function StudyView({ s, name }: { s: Study; name: string }) {
 
 const SHORT: Record<string, string> = { "XAU-PERP": "Gold", "BTC-PERP": "Bitcoin", "ETH-PERP": "Ether" };
 const column = (x: { symbol: string; cost_symbol: string }) => `${SHORT[x.symbol] ?? x.symbol}${x.cost_symbol === "XAUUSD" ? ", broker costs" : ""}`;
-const TIMES = ["15m", "1h", "4h"];
 
 /** The newest result of every test side by side. An idea that works in only one box is probably luck. */
 function Scoreboard({ d, open, onPick }: { d: Research; open: number | undefined; onPick: (id: number) => void }) {
@@ -62,7 +62,7 @@ function Scoreboard({ d, open, onPick }: { d: Research; open: number | undefined
     <Panel title="All tests side by side" help="scoreboard" flush>
       <div className="table-wrap"><table className="board">
         <thead><tr><th>Idea</th>{columns.map((c) => <th key={c} className="right">{c}</th>)}</tr></thead>
-        <tbody>{d.strategies.flatMap((s) => TIMES.filter((t) => s.timeframes.includes(t as Timeframe)).map((t) => <tr key={s.id + t}><td>{s.name}, {t}</td>{columns.map((c) => {
+        <tbody>{d.strategies.flatMap((s) => s.timeframes.filter((t) => cells.some((x) => x.strategy === s.id && x.timeframe === t)).map((t) => <tr key={s.id + t}><td>{s.name}, {t}</td>{columns.map((c) => {
           const x = newest.get(`${s.id}|${t}|${c}`);
           return <td key={c} className="right">{x ? <button className="board-cell" aria-pressed={x.id === open} aria-label={`${s.name}, ${t}, ${c}: ${r(x.mean_r)}, ${x.trades} trades. ${VERDICT[x.verdict]?.[0] ?? ""}`} onClick={() => onPick(x.id)}><span className={`num ${x.verdict === "PASSED" ? "pass" : ""}`}>{r(x.mean_r)}</span><span className="tiny faint">{x.trades} trades</span></button> : <span className="faint">–</span>}</td>;
         })}</tr>))}</tbody>
@@ -110,6 +110,7 @@ export function ResearchScreen() {
       <header><h1>Research</h1></header>
       {(d.job.running || d.job.error) && <div role="status"><Note tone={d.job.error ? "bad" : ""}>{d.job.error || d.job.text}</Note></div>}
       <LongCheckPanel check={d.long_check} names={d.strategies} />
+      <ExpectPanel names={d.strategies} />
       <div className="cols main-side">
         <div className="stack">{d.results.length > 1 && <Scoreboard d={d} open={line?.id} onPick={pick} />}{line ? (s ? <StudyView s={s} name={`${name(s.strategy)}, ${column(s)}`} /> : <Skeleton height={400} />) : <Panel title="No tests yet"><Empty>Does an idea still work once costs are paid? Download the history, then run a test. It takes a few seconds.</Empty></Panel>}</div>
         <div className="stack">

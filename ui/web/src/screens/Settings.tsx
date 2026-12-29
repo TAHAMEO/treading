@@ -8,11 +8,11 @@ import { ACCENTS, useUi } from "../lib/store";
 import type { Overview, Settings } from "../lib/types";
 import { NewsPanel } from "./Home";
 
-type LimitKey = "risk_per_trade_pct" | "max_daily_loss_pct" | "max_open_risk_pct" | "max_open_trades" | "max_cost_share_pct" | "max_leverage" | "news_block_minutes";
+type LimitKey = "risk_per_trade_pct" | "max_daily_loss_pct" | "max_open_risk_pct" | "max_open_trades" | "max_drawdown_pct" | "max_cost_share_pct" | "max_leverage" | "news_block_minutes";
 const LIMITS: [LimitKey, string, string, number, number, number][] = [
   ["risk_per_trade_pct", "Risk per trade, %", "Of the account. At most 2.", 0.01, 2, 0.01], ["max_daily_loss_pct", "Daily loss limit, %", "New trades stop for the day. At most 5.", 0.1, 5, 0.1],
   ["max_open_risk_pct", "Total open risk, %", "All open trades together. At most 6.", 0.1, 6, 0.1], ["max_open_trades", "Open trades", "At most 10.", 1, 10, 1],
-  ["max_cost_share_pct", "Costs, % of stop distance", "Trades with higher costs are refused. At most 50.", 1, 50, 1], ["max_leverage", "Position against account", "Times the account. At most 30.", 1, 30, 1], ["news_block_minutes", "Minutes around news", "From 5 to 240.", 5, 240, 5],
+  ["max_drawdown_pct", "Fall from the best, %", "New trades stop until you start again. At most 25.", 0.5, 25, 0.5], ["max_cost_share_pct", "Costs, % of stop distance", "Trades with higher costs are refused. At most 50.", 1, 50, 1], ["max_leverage", "Position against account", "Times the account. At most 30.", 1, 30, 1], ["news_block_minutes", "Minutes around news", "From 5 to 240.", 5, 240, 5],
 ];
 
 function Limits({ s }: { s: Settings }) {
@@ -76,17 +76,33 @@ function Health() {
   );
 }
 
+/** What the app may do by itself, and on whose costs. */
+function Choices({ o }: { o: Overview }) {
+  const { send, busy } = useCommand();
+  const s = o.settings;
+  const change = (changes: Partial<Settings>, done?: string) => void send("UPDATE_SETTINGS", { changes }, done);
+  const toggle = (k: "crypto_paper_trading" | "record_market_data" | "auto_paper" | "one_per_group", label: string) => <Switch on={s[k]} disabled={busy} label={label} onChange={(v) => change({ [k]: v })} />;
+  return (
+    <Panel title="Choices">
+      <Setting title="Crypto paper trading" control={toggle("crypto_paper_trading", "Crypto paper trading")}>Lets you paper trade Bitcoin and Ether too. While it is off they can only be watched.</Setting>
+      <Setting title="Paper trade by itself" control={toggle("auto_paper", "Paper trade by itself")}>Takes every allowed setup of the idea below, wherever the long check left it ahead. One trade per market. Paper money only. For Bitcoin and Ether, crypto paper trading must be on too.</Setting>
+      <Setting title="Which idea it trades" control={<Segmented label="Which idea it trades" value={s.auto_idea} options={[["smart_breakout", "Smart breakout"], ["trend_follow", "Trend follow"]] as const} onChange={(auto_idea) => change({ auto_idea })} />}>Smart breakout won about two of three trades and lost at most 6 in a row. Trend follow won about one of three and lost up to 15 in a row, but its wins are much bigger.</Setting>
+      <Setting title="Gold costs" control={<Segmented label="Gold costs" value={s.gold_costs} options={[["okx", "OKX fees"], ["broker", "Gold broker"]] as const} onChange={(gold_costs) => change({ gold_costs })} />}>What a paper trade in gold pays. At OKX fees both ideas lost money on gold. A typical broker charges less, through its spread. It can be changed while no gold trade is open.</Setting>
+      <Setting title="One trade per family" control={toggle("one_per_group", "One trade per family")}>Bitcoin and Ether mostly move together, so two trades in the same direction are one big risk. On: only one of them at a time.</Setting>
+      <Setting title="Start counting the fall again" control={<button className="btn sm" disabled={busy} onClick={() => change({ drawdown_from_ts: o.now }, "Counting starts again from now.")}>Start again</button>}>When the account falls too far from its best, new trades stop. Look at what went wrong first, then start again from today's money.{s.drawdown_from_ts > 0 && ` Counting since ${atShort(s.drawdown_from_ts)}.`}</Setting>
+      <Setting title="Record market data" control={toggle("record_market_data", "Record market data")}>Saves order-book and trade data to this computer for later research. It can use a few hundred MB a day.</Setting>
+    </Panel>
+  );
+}
+
 export function SettingsScreen({ o }: { o: Overview }) {
   const ui = useUi();
-  const { send, busy } = useCommand();
   const [tab, setTab] = useState<"limits" | "connections" | "look" | "health">(ui.symbol === "XAUUSD" ? "connections" : "limits");
-  const names = { crypto_paper_trading: "Crypto paper trading", record_market_data: "Record market data", auto_paper: "Paper trade by itself" };
-  const toggle = (k: keyof typeof names) => <Switch on={o.settings[k]} disabled={busy} label={names[k]} onChange={(v) => void send("UPDATE_SETTINGS", { changes: { [k]: v } })} />;
   const mt5 = o.instruments.find((i) => i.symbol === "XAUUSD");
   return (
     <div className="page" style={{ maxWidth: 1060 }}>
       <header><h1>Settings</h1><Segmented label="Section" value={tab} onChange={setTab} options={[["limits", "Limits"], ["connections", "Connections"], ["look", "Look"], ["health", "Health"]] as const} /></header>
-      {tab === "limits" && <><Limits s={o.settings} /><Panel title="Choices"><Setting title="Crypto paper trading" control={toggle("crypto_paper_trading")}>Lets you paper trade Bitcoin and Ether too. While it is off they can only be watched.</Setting><Setting title="Paper trade by itself" control={toggle("auto_paper")}>Takes every allowed setup of ideas that came out ahead in the long check (now only Trend follow), one trade per market. Paper money only. For Bitcoin and Ether, crypto paper trading must be on too.</Setting><Setting title="Record market data" control={toggle("record_market_data")}>Saves order-book and trade data to this computer for later research. It can use a few hundred MB a day.</Setting></Panel><NewsPanel o={o} /></>}
+      {tab === "limits" && <><Limits s={o.settings} /><Choices o={o} /><NewsPanel o={o} /></>}
       {tab === "connections" && <><Claude /><Mt5 key={String(o.settings.mt5_login)} s={o.settings} text={mt5?.message || mt5?.channels.find((c) => c.id === "quote")?.text || ""} /></>}
       {tab === "look" && <Panel title="Look"><Setting title="Theme" control={<Segmented label="Theme" value={ui.theme} options={[["dark", "Dark"], ["light", "Light"]] as const} onChange={(theme) => ui.set({ theme })} />} /><Setting title="Colour" control={<div className="row" role="group" aria-label="Colour">{ACCENTS.map(([id, name]) => <button key={id} className="swatch" data-accent={id} aria-label={name} title={name} aria-pressed={ui.accent === id} onClick={() => ui.set({ accent: id })}><i /></button>)}</div>}>For buttons and menus. Prices and warnings keep their own colours.</Setting><Setting title="Expert view" control={<Switch on={ui.expert} label="Expert view" onChange={(expert) => ui.set({ expert })} />}>Shows more chart lines and the technical log.</Setting><Setting title="Movement" control={<Switch on={ui.motion} label="Movement" onChange={(motion) => ui.set({ motion })} />}>Off removes animation. Your computer's own setting is followed too.</Setting><Setting title="Welcome guide" control={<button className="btn sm" onClick={() => ui.set({ welcomed: false })}>Show again</button>} />{ui.expert && <Setting title="Component gallery" control={<button className="btn sm" onClick={() => ui.go("gallery")}>Open</button>}>Every building block of the screens, for developers.</Setting>}</Panel>}
       {tab === "health" && <Health />}
