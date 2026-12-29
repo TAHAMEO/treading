@@ -86,7 +86,10 @@ This is a calculation on past prices of the gold token, Bitcoin and Ether from 2
 | Test on live prices, 29 December | Result |
 |---|---|
 | Trend follow sold gold on paper at 3,550.4 | When the 20:00 candle closed, the stop moved by itself from 3,626.2 to 3,608.0. Worked out by hand: the same |
-| A buy and a sell on gold, Bitcoin and Ether, with close stops and targets | The first two finished trades ended at the right price and minute when compared with the exchange: 1 target, 1 stop |
+| A buy and a sell on gold, Bitcoin and Ether, with close stops and targets | 5 trades finished within an hour: 2 at the target, 3 at the stop. All 5 ended at the right price and minute when compared with the exchange |
+| The app was closed for ten minutes in between | A Bitcoin stop was touched while it was closed. On the next start the app closed that trade at the right price and minute |
+
+Those 5 trades won 40% and lost 60%, minus 717 USD on a 200,000 USD paper account, 500 of it costs. That was expected: with a buy and a sell on the same market, only the costs are left.
 
 These trades test the **machine**, not the idea. A handful of trades says nothing about future wins.
 
@@ -181,6 +184,10 @@ At first the tests missed about a third of the mistakes in the trade zones, so I
 
 Both are fixed and have a test. That makes 22 since the start. No fault of medium or higher severity is known to be open, but that does not mean there are none.
 
+### An hour without a stop
+
+The app ran for 62 minutes on live prices: no crash, no lost connection, no gap in the data, and memory steady at 219 MB for the last half hour. After that hour, all 5,382 candles were compared with the exchange again: 0 different, 0 missing.
+
 ## 9. What could still be wrong, and how likely
 
 | Concern | Likelihood | What to do |
@@ -192,7 +199,7 @@ Both are fixed and have a test. That makes 22 since the start. No fault of mediu
 | OKX is blocked by your provider or country | Low to medium | The app says "Not connected". The practice market still works |
 | Signals are missed while the app is closed | Certain | A signal is only taken in the first hour after its candle. Open trades are caught up when you start the app |
 | Claude does not connect at first | Low to medium | Restart Claude fully after pressing Connect |
-| Trouble after days without a restart | Low to medium | The longest live run measured is 48 minutes, with version 1.1 |
+| Trouble after days without a restart | Low to medium | The longest live run measured is 62 minutes. If the app feels slow, restart it; nothing is lost |
 | A fault nobody has seen | There is always some chance | Settings, Health, Help file collects what is needed to find it |
 
 ## 10. Your two open decisions
