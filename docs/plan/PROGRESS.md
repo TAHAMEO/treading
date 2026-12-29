@@ -1,12 +1,12 @@
 # Progress
 
-- [x] Research
-- [x] Plan, three reviews
-- [ ] Engine: core, features, book
-- [ ] Engine: sizing, gate, ledger, paper
-- [ ] Data sources, engine loop, API
-- [ ] Research on real gold history
-- [ ] UI design system and 8 screens
-- [ ] Check rounds until three clean in a row
-- [ ] Final report, user guide, screenshots
-- [ ] Delete the scheduled task "Resume MarketMind build"
+- [x] Research, plan, three plan reviews
+- [x] Engine, safety gate, ledgers, paper trading
+- [x] Data sources, API, Claude connection
+- [x] Research on real gold history
+- [x] Design system and eight screens
+- [x] One-file Windows start, tried on a clean Windows
+- [x] Check rounds, recorded in `docs/REPORT.md`
+- [x] Report, guide, screenshots
+
+Waiting for the owner: decisions D22 and D23, a first connection to a real MT5 account, and the missing master prompt.

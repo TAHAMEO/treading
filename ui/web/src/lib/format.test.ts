@@ -9,6 +9,7 @@ describe("numbers", () => {
       expect(price(x, 2)).toBe(DASH);
     }
     expect(money(0)).toBe("0.00");
+    expect([DASH]).toEqual(["\u2013"]);
   });
   it("keeps every digit of a long amount", () => {
     expect(money("12345678901234567.89")).toBe("12,345,678,901,234,567.89");

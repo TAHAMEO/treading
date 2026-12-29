@@ -577,3 +577,33 @@ def test_wall_edges():
     two.snapshot(1, 1, bids, asks)
     w.observe(two, 0)
     assert [(x["side"], x["price"]) for x in w.observe(two, 10_000)] == [("ask", 103.0), ("bid", 98.0)]
+
+
+def test_wall_age_counts_from_when_it_was_first_seen():
+    b = OrderBook()
+    few_bids = [(100.0 - i, 1.0) for i in range(3)]
+    asks = [(101.0 + i, 1.0) for i in range(10)]
+    asks[2] = (103.0, 60.0)
+    asks[6] = (107.0, 20.0)
+    b.snapshot(1, 1, few_bids, asks)
+    w = WallTracker()
+    assert w.observe(b, 50_000) == [] and w.observe(b, 59_999) == []
+    # A thin buy side does not hide the walls on the sell side, and the biggest comes first.
+    assert [(x["price"], x["age_ms"]) for x in w.observe(b, 60_001)] == [(103.0, 10_001), (107.0, 10_001)]
+
+
+def test_small_books_still_have_an_imbalance():
+    b = OrderBook()
+    b.snapshot(1, 1, [(100.0, 0.3)], [(101.0, 0.1)])
+    assert b.imbalance() == pytest.approx(0.5)
+
+
+def test_a_blocked_setup_still_shows_its_size_and_names():
+    r = evaluate(good_input(open_trades=3))
+    assert r.verdict is Verdict.BLOCKED and r.entry == D("3000.2") and r.size.volume == D(1502)
+    assert [c.name for c in r.checks] == [c[2] for c in CHECKS]
+
+
+def test_entry_pays_the_spread_and_slippage():
+    assert fills.entry_price(True, D(100), D(2), D("0.5")) == D("102.5")
+    assert fills.entry_price(False, D(100), D(2), D("0.5")) == D("97.5")
