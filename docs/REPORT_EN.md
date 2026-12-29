@@ -147,7 +147,14 @@ I opened that trade with the button. The app did not take it by itself, and that
 
 ### Quality
 
-@CHECKS@
+| | 2.0 | 3.0 |
+|---|---|---|
+| Tests of the code | 445 | 581 |
+| Tests of single screen parts | 41 | 49 |
+| Tests in a real browser, with accessibility | 28 | 33 |
+| Full check rounds on the finished code | | 5 of 5 clean, each with the tests in a different order |
+
+Each round runs 18 checks: tests, types, style, unsafe code, known holes in packages, leaked passwords and more. An earlier set of five rounds failed one check each time, because freshly built screen files had not been saved to the project yet. After saving them I ran all five again.
 
 A program also puts small deliberate mistakes into the code, one at a time, and sees whether the tests notice.
 
