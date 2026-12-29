@@ -22,7 +22,7 @@ from marketmind.data.okx import OkxError, OkxFeed, OkxRest, parse_liquidations
 from marketmind.data.recorder import Recorder
 from marketmind.engine.market import MarketState
 from marketmind.evidence.readings import CATEGORIES, combine
-from marketmind.research import backtest, forecast, stats
+from marketmind.research import backtest, batch, forecast, stats
 from marketmind.strategy import signals
 from marketmind.strategy.signals import Params, Side, Signal
 from tests.helpers import START, STEP, random_bars
@@ -565,3 +565,63 @@ async def test_okx_refusal_is_an_error():
     async with httpx.AsyncClient(transport=transport) as client:
         with pytest.raises(OkxError, match="Too many"):
             await OkxRest(client).get("/x")
+
+
+def test_the_data_check_by_hand():
+    """Every number and sentence an owner sees before trusting a download."""
+    none = history.check([])
+    assert none == history.DataCheck(0, 0, 0, 0, 0, 0, "", False, "No history has been downloaded.")
+
+    def flat(n, first=1_700_000_100_000):
+        return [Bar(first + i * STEP, 100.0, 101.0, 99.0, 100.0, 1.0) for i in range(n)]
+
+    def told(bars):
+        c = history.check(bars)
+        return c.bars, c.missing, c.broken, c.jumps, c.usable, c.summary
+
+    fine, short = "Passed: candles are in order, complete and possible.", "Too little history to test on."
+    c = history.check(flat(5000))
+    assert (c.first_ts, c.last_ts) == (1_700_000_100_000, 1_700_000_100_000 + 4999 * STEP) and len(c.fingerprint) == 16
+    assert told(flat(5000)) == (5000, 0, 0, 0, True, fine)
+    assert told(flat(4999)) == (4999, 0, 0, 0, False, short)
+    # Up to one candle in a thousand may be missing: 5 of 5,000 still pass, 6 do not.
+    b = flat(5010)
+    assert told(b[:100] + b[105:5005]) == (5000, 5, 0, 0, True, fine)
+    assert told(b[:100] + b[106:5006]) == (5000, 6, 0, 0, False, "Failed: 0 broken and 6 missing candles.")
+    twice = flat(5000)
+    assert told([*twice[:10], twice[9], *twice[10:]])[2:] == (1, 0, False, "Failed: 1 broken and 0 missing candles.")
+    crooked = [*flat(4999), replace(twice[-1], ts=twice[-1].ts + 1, high=0.0)]
+    assert told(crooked)[2:] == (2, 0, False, "Failed: 2 broken and 0 missing candles.")
+    # A jump is an open more than 2% away from the last close. It is counted, not refused.
+    for start, jumps in ((101.9, 0), (102.0, 0), (102.1, 1), (97.9, 1)):
+        jumpy = [*flat(4999), replace(twice[-1], open=start, high=103.0, low=97.0)]
+        assert told(jumpy) == (5000, 0, 0, jumps, True, fine)
+
+
+def test_bigger_candles_by_hand():
+    hour = TIMEFRAMES["1h"]
+    rows = [(10, 12, 9, 11, 1), (11, 15, 10, 14, 2), (14, 14, 7, 8, 3), (8, 9, 8, 9, 4)]
+    bars = [Bar(5 * hour + i * STEP, *map(float, r)) for i, r in enumerate(rows)]
+    assert history.resample(bars, "1h") == [Bar(5 * hour, 10.0, 15.0, 7.0, 9.0, 10.0)]
+    after = [replace(b, ts=b.ts + hour) for b in bars]
+    assert [b.ts for b in history.resample([*bars, *after[:3]], "1h")] == [5 * hour], "an unfinished hour is left out"
+    assert [b.ts for b in history.resample([*bars[1:], *after], "1h")] == [6 * hour]
+    assert history.resample(bars, "15m") == bars
+
+
+def test_a_group_of_tests_gives_what_each_gives_alone(tmp_path):
+    path = tmp_path / "history.db"
+    bars = [replace(b, ts=1_700_006_400_000 + i * STEP) for i, b in enumerate(random_bars(9000, 4, step=STEP))]
+    db = sqlite3.connect(path)
+    db.executescript(history.SCHEMA)
+    history.store(db, "XAU-PERP", bars)
+    db.commit()
+    db.close()
+    until = bars[-101].ts
+    tests = [
+        batch.Test("XAU-PERP", s, "1h", c, 9) for s in ("squeeze_breakout", "sweep_reversal") for c in ("XAU-PERP", "XAUUSD")
+    ]
+    together = batch.run_group(path, until, tests)
+    shared = backtest.Shared(history.resample(bars[:-100], "1h"), "1h")
+    assert together == [backtest.study(shared, t.strategy, INSTRUMENTS[t.cost_symbol].costs, 9) for t in tests]
+    assert together[0] != together[1], "the costs asked for are the costs used"

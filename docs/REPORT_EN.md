@@ -142,15 +142,15 @@ One command runs 18 checks: code tests, types, security, leaked passwords, and e
 
 | Time (UTC) | Order seed | Checks passed | Code tests | Browser tests |
 |---|---|---|---|---|
-| 19:53 | 701 | 18 of 18 | 441 | 28 |
-| 19:58 | 702 | 18 of 18 | 441 | 28 |
-| 20:00 | 703 | 18 of 18 | 441 | 28 |
+| 20:08 | 704 | 18 of 18 | 445 | 28 |
+| 20:09 | 705 | 18 of 18 | 445 | 28 |
+| 20:10 | 706 | 18 of 18 | 445 | 28 |
 
-One more test was added after these runs.
+Three more full runs before these passed as well, with 441 code tests. The tests added since then needed no change to the app.
 
 | | 1.1 | 2.0 | Change |
 |---|---|---|---|
-| Code tests | 380 | 442 | +16% |
+| Code tests | 380 | 445 | +17% |
 | Screen unit tests | 24 | 41 | +71% |
 | Browser tests | 26 | 28 | +8% |
 
@@ -167,8 +167,10 @@ A program puts small deliberate mistakes into the code, one at a time, and sees 
 | Trade zones on the chart | 393 | new | 98% |
 | Paper trades, moving stop | 475 | 93% | 94% |
 | Trading ideas | 372 | 86% | 87% |
+| Research and range estimate | 1,098 | 92% | 92% |
+| Downloaded prices | 360 | not measured | 80% |
 
-At first the tests missed about a third of the mistakes in the trade zones, so I added tests with answers worked out by hand. They found no wrong number in the app.
+At first the tests missed about a third of the mistakes in the trade zones, so I added tests with answers worked out by hand. They found no wrong number in the app. Many of the mistakes still not noticed change nothing, such as capital letters in a database question. Downloading is the weakest spot; its results were compared with the exchange instead.
 
 ### Faults found in this round
 
