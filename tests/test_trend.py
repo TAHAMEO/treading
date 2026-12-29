@@ -603,10 +603,43 @@ def test_chart_candles_survive_a_restart_unless_they_are_too_old_or_broken(tmp_p
     old = MarketState(GOLD)
     history.recall(db, old, NOW + 281 * step)
     assert not old.bars.get("15m"), "too far behind to be joined up"
+    history.recall(db, old, rows[-1].ts + 279 * step)
+    assert len(old.closed_bars("15m")) == 200, "just near enough"
     db.execute("DELETE FROM chart_bars WHERE ts = ?", (rows[50].ts,))
     holed = MarketState(GOLD)
     history.recall(db, holed, NOW)
     assert not holed.bars.get("15m"), "a hole is never shown"
+    db.close()
+
+
+def test_a_long_pause_leaves_no_lasting_hole_in_the_kept_candles(tmp_path):
+    db = sqlite3.connect(tmp_path / "h.db")
+    db.executescript(history.SCHEMA)
+    step = TIMEFRAMES["1m"]
+    end = NOW - NOW % step
+    rows = [replace(b, ts=end - (900 - i) * step) for i, b in enumerate(random_bars(900, 2))]
+
+    def keep(part):
+        state = MarketState(GOLD)
+        state.merge_bars("4h", [], NOW)  # nothing yet for this one, which must not hold up the others
+        state.merge_bars("1m", part, NOW)
+        history.remember(db, state)
+
+    def kept():
+        again = MarketState(GOLD)
+        history.recall(db, again, NOW)
+        return again.closed_bars("1m")
+
+    keep(rows[:300])
+    keep(rows[600:])  # the app was off for hours, and the newest candles come first
+    assert kept() == rows[600:], "the older ones could not be joined up, so they are dropped"
+    keep(rows)
+    assert kept() == rows
+    newer = [*rows[1:], replace(rows[-1], ts=end)]
+    state = MarketState(GOLD)
+    state.merge_bars("1m", newer, NOW + step)
+    history.remember(db, state)
+    assert [r[0] for r in db.execute("SELECT ts FROM chart_bars ORDER BY ts")] == [b.ts for b in newer]
     db.close()
 
 

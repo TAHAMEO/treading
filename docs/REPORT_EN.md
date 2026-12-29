@@ -7,7 +7,7 @@
 - **The live chart now shows where the next trade would be:** entry, stop, target, your open trade and past trades, on real candles.
 - **There is now one trading idea that came out ahead: Trend follow.** Over 2,179 past trades in 13 markets it won **36%** and lost **64%**. Its average win was 2.4 times its average loss, so it still gained: **+0.15 R per trade** after costs.
 - **It is not proven on gold alone,** and it can lose 16 times in a row. Use it on paper only for now.
-- **The app is faster:** the chart is ready in @CHART2@ seconds instead of @CHART1@, and all research tests finish in 8 seconds instead of 23.
+- **The app is faster:** the chart is ready in 0.9 seconds instead of 3.8, and all research tests finish in 8 seconds instead of 23.5.
 - **Claude can connect.** Say "connect", and Claude opens the app if it is closed and reads live prices. A real Claude did this here.
 - **Two faults were found and fixed.** MetaTrader 5 with a real account is still untested.
 
@@ -17,9 +17,12 @@
 
 ![Waiting times](images/report/times.svg)
 
-Both versions ran on the same computer. Each start was measured three times and the middle one is shown. Research had 24 tests before and has 28 now, so it does more work in less time.
+Both versions ran on the same computer. The starts are averages of two first starts and four later ones. The internet tests were run once or twice each. Research had 24 tests before and has 28 now, so it does more work in less time.
 
-**Not faster:** the first live price still takes just under 2 seconds, about the same as before. That is mostly the exchange answering.
+**Not faster:**
+
+- The first live price still takes just under 2 seconds, about the same as before. That is mostly the exchange answering.
+- The slowest click went from 0.07 to about 0.10 seconds, because the chart now shows more. The screen still moves at 60 pictures a second.
 
 ## 3. The live trade chart
 
@@ -80,7 +83,12 @@ This is a calculation on past prices of the gold token, Bitcoin and Ether from 2
 
 ### Trades taken on the live market
 
-@LIVE@
+| Test on live prices, 29 December | Result |
+|---|---|
+| Trend follow sold gold on paper at 3,550.4 | When the 20:00 candle closed, the stop moved by itself from 3,626.2 to 3,608.0. Worked out by hand: the same |
+| A buy and a sell on gold, Bitcoin and Ether, with close stops and targets | The first two finished trades ended at the right price and minute when compared with the exchange: 1 target, 1 stop |
+
+These trades test the **machine**, not the idea. A handful of trades says nothing about future wins.
 
 ## 5. Claude connection
 
@@ -102,13 +110,13 @@ Claude can start the app and read from it. It cannot trade or change anything.
 | Part | 1.1 | 2.0 | Why |
 |---|---|---|---|
 | Prices and candles | Very good | **Excellent** | 5,382 candles compared with the exchange: 0 different, 0 missing |
-| Order book and volumes | Very good | **Excellent** | Best prices and top 10 levels match; volumes identical |
+| Order book and volumes | Very good | **Excellent** | Best prices and top 10 levels match, apart from split-second timing; volumes identical |
 | Safety checks and paper trading | Very good | **Excellent** | 42 of 42 actions correct; 300 of 300 trades equal the simulator |
 | Speed | Very good | **Excellent** | See the graph above |
-| Lost internet | Good | **Excellent** | Noticed in about 6 seconds, live again in @BACK@ |
+| Lost internet | Not rated | **Excellent** | Noticed in about 6 seconds, live again in 1 to 3 seconds |
 | Claude connection | Good | **Excellent** | Tested with a real Claude, including a closed app |
-| Screens | Very good | **Excellent** | New look, four colours, @E2E@ browser tests, no serious accessibility problem |
-| Daily range estimate | Good | Good | Not changed. The day stayed inside the wide range on 79% of days, and its error is 33% smaller than a simple guess |
+| Screens | Very good | **Excellent** | New look, four colours, 28 browser tests, no serious accessibility problem |
+| Daily range estimate | Good | Good | Not changed. The day stayed inside the wide range on 79% of days, and its error is about a third smaller than a simple guess |
 | Research judge | Good, strict | Good, strict | Not changed. It let 0 of 300 worthless ideas pass, but can miss modest real ones |
 | **Trading ideas** | Not usable | **Fair, on paper only** | One idea ahead in the long check, two that lose |
 | MetaTrader 5 | Unknown | Unknown | Now checked against the real MT5 package on Windows, but never with an account |
@@ -130,7 +138,23 @@ I could not honestly raise everything to excellent. No one can make trading resu
 
 ### The full check
 
-@CHECKS@
+One command runs 18 checks: code tests, types, security, leaked passwords, and every screen in a real browser in dark and light. The tests run in a different order each time.
+
+| Time (UTC) | Order seed | Checks passed | Code tests | Browser tests |
+|---|---|---|---|---|
+| 19:53 | 701 | 18 of 18 | 441 | 28 |
+| 19:58 | 702 | 18 of 18 | 441 | 28 |
+| 20:00 | 703 | 18 of 18 | 441 | 28 |
+
+One more test was added after these runs.
+
+| | 1.1 | 2.0 | Change |
+|---|---|---|---|
+| Code tests | 380 | 442 | +16% |
+| Screen unit tests | 24 | 41 | +71% |
+| Browser tests | 26 | 28 | +8% |
+
+On a clean Windows computer at GitHub, `MarketMind.bat` installed and started in 37 seconds the first time and 6 seconds the second time, all tests passed there too, and "connect" started the closed app.
 
 ### Do the tests really catch mistakes?
 
@@ -138,7 +162,13 @@ A program puts small deliberate mistakes into the code, one at a time, and sees 
 
 ![Mistakes noticed](images/report/caught.svg)
 
-@CAUGHT@
+| Part | Mistakes made | Noticed in 1.1 | Noticed in 2.0 |
+|---|---|---|---|
+| Trade zones on the chart | 393 | new | 98% |
+| Paper trades, moving stop | 475 | 93% | 94% |
+| Trading ideas | 372 | 86% | 87% |
+
+At first the tests missed about four in ten mistakes in the trade zones, so I added tests with answers worked out by hand. They found no wrong number in the app.
 
 ### Faults found in this round
 
@@ -148,8 +178,6 @@ A program puts small deliberate mistakes into the code, one at a time, and sees 
 | 22 | Medium | When the internet went silent without closing, prices counted as live for 15 seconds and took up to 18 seconds to return |
 
 Both are fixed and have a test. That makes 22 since the start. No fault of medium or higher severity is known to be open, but that does not mean there are none.
-
-@OTHER@
 
 ## 9. What could still be wrong, and how likely
 
