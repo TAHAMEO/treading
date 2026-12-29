@@ -1,214 +1,201 @@
-# MarketMind 2.0: what changed, and how good it is now
+# MarketMind 3.0: a higher win rate, and what every indicator is worth
 
-29 December 2026. Everything here was measured, most of it on the running app with live prices. "Before" is version 1.1.
+29 December 2026. Everything here was measured on real prices. "Before" is version 2.0.
 
 ## 1. The short version
 
-- **The live chart now shows where the next trade would be:** entry, stop, target, your open trade and past trades, on real candles.
-- **There is now one trading idea that came out ahead: Trend follow.** Over 2,179 past trades in 13 markets it won **36%** and lost **64%**. Its average win was 2.4 times its average loss, so it still gained: **+0.15 R per trade** after costs.
-- **It is not proven on gold alone,** and it can lose 16 times in a row. Use it on paper only for now.
-- **The app is faster:** the chart is ready in 0.9 seconds instead of 3.8, and all research tests finish in 8 seconds instead of 23.5.
-- **Claude can connect.** Say "connect", and Claude opens the app if it is closed and reads live prices. A real Claude did this here.
-- **Two faults were found and fixed.** MetaTrader 5 with a real account is still untested.
+- **The win rate went from 36% to 65%.** The new idea, **Smart breakout**, won 65 of 100 trades in years it had never seen, and still made money after costs: **+0.08 R per trade** over 1,149 trades.
+- **How:** the app learned from 378,569 old breakouts which ones tend to work. It gives each new one a score, skips the weak ones, and takes half the profit early.
+- **The gain per trade is small.** A calculated middle year at 0.5% risk is about +7.5%, a bad one −2.9%, and about one year in eight loses money.
+- **Gold alone is not proven.** At a broker's costs it was ahead, but only just. **At OKX fees it loses.**
+- **All 20 indicators are now tested** on 9 timeframes, with 4.55 million trades, and shown on the live chart. On gold, none of them made clear money alone.
+- **Keep it on paper money for now.** Section 9 says what could still go wrong.
 
-*1 R is the amount risked on one trade. If you risk 50 USD, +0.15 R is 7.50 USD.*
+*1 R is the amount risked on one trade. If you risk 50 USD, +0.08 R is 4 USD.*
 
-## 2. How much faster
-
-![Waiting times](images/report/times.svg)
-
-Both versions ran on the same computer. The starts are averages of two first starts and four later ones. The internet tests were run once or twice each. Research had 24 tests before and has 28 now, so it does more work in less time.
-
-**Not faster:**
-
-- The first live price still takes just under 2 seconds, about the same as before. That is mostly the exchange answering.
-- The slowest click went from 0.07 to about 0.10 seconds, because the chart now shows more. The screen still moves at 60 pictures a second.
-
-## 3. The live trade chart
-
-![Chart](images/chart-dark.png)
-
-| On the chart | What it means |
-|---|---|
-| Red box | From entry to stop: what you risk |
-| Green box | From entry to target. Trend follow has no target, because its stop moves behind price |
-| "Buy above" and "Sell below" | The prices the idea waits for. A candle must **close** past them |
-| Thin lines | Past trades of this idea: blue won, orange lost |
-| Panel on the right | The plan in words, win and loss share, and the button to take it on paper |
-
-The zones come from the same code that opens the trades. Tests put a candle just past a shown price and check that this exact signal appears, and just before it, that nothing does.
-
-**Paper trade by itself** is new and starts switched off. When you switch it on, the app takes Trend follow signals with paper money, through the same 16 safety checks.
-
-## 4. Trading results: wins, losses and what is left
+## 2. Wins and losses
 
 ![Won and lost](images/report/won-lost.svg)
 
-A high win share is not the goal by itself. Another rule I tried won 61% to 63% of its trades and still lost money, because its losses were bigger than its wins. What counts is what is left per trade:
+| | Trend follow in 2.0 | **Smart breakout, new** | Trend follow, new score |
+|---|---|---|---|
+| Won | 36% | **65%** | 36% |
+| Lost | 64% | **35%** | 64% |
+| Average win | +1.55 R | +0.56 R | +1.52 R |
+| Average loss | −0.64 R | −0.84 R | −0.65 R |
+| Average per trade | +0.15 R | +0.08 R | +0.12 R |
+| Won money for each 1 USD lost | 1.37 USD | 1.26 USD | 1.29 USD |
+| Longest run of losses | 16 | **6** | 15 |
+
+The 2.0 column was measured on 13 coin markets, the new ones on real spot gold, Bitcoin and Ether, so they cannot be compared exactly. On real spot gold, which I did not have before, the old rule made nothing: −0.02 R over 190 trades.
+
+**More wins do not mean more money.** Smart breakout wins far more often, but Trend follow kept a little more per trade. Smart breakout is easier to live with: shorter losing runs and smaller falls. Both are in the app, and you choose in Settings.
 
 ![Average result](images/report/averages.svg)
 
-The line is the likely range. Blue means that even the low end is above zero. **Only Trend follow over all 13 markets together manages that.**
+The line is the likely range. Blue: even the low end is above zero. Orange: even the high end is below. Grey: could be either.
 
-| Trend follow, 4-hour candles | Trades | Won | Lost | Average | Likely range |
-|---|---|---|---|---|---|
-| **All 13 markets** | **2,179** | **36%** | **64%** | **+0.15 R** | **+0.02 to +0.31** |
-| Gold (a token backed by gold) | 84 | 39% | 61% | +0.15 R | −0.13 to +0.49 |
-| Bitcoin and Ether | 216 | 35% | 65% | +0.30 R | −0.03 to +0.71 |
-| Ten other coins | 1,879 | 36% | 64% | +0.14 R | 0.00 to +0.30 |
-
-| Trend follow, all markets | |
-|---|---|
-| Average win | +1.55 R |
-| Average loss | −0.64 R |
-| Won money for each 1 USD lost | 1.37 USD |
-| Longest run of losses | 16 |
-| Markets that ended above zero | 13 of 13 |
+- **The score helps.** Without it, the same trades won 60% and lost a little (−0.01 R).
+- **Squeeze breakout and Sweep and return lose money.** I tried to repair both and could not. They stay for learning only, and the app does not trade them by itself.
 
 ![Year by year](images/report/years.svg)
 
-### What a paper account would have done
+Seven of eight years were above zero, but 2026 only just.
 
-![Growth](images/report/growth.svg)
+### What one year could look like
 
-This is a calculation on past prices of the gold token, Bitcoin and Ether from 2022, risking 0.5% per trade: 300 trades, +45% in 4.9 years, about 8% a year, with a worst fall of 6.6%. The code that runs your paper trades was put through all 300 and gave the same result as the simulator each time. The past does not promise the future.
+![One year](images/report/one-year.svg)
 
-### Why you should still be careful
+This draws 4,000 possible years from the idea's own results since 2022. In the app you can change the risk and see it again.
 
-- **Most trades lose.** Half of the profit came from the best 5% of trades. Miss those and half of it is gone.
-- **2022 lost money.** A few months tell you nothing about this idea.
-- **Coins move together,** so 2,179 trades hold much less proof than the number suggests. The likely range already allows for this.
-- **The app's own strict judge has passed none of the 28 single-market tests,** Trend follow included: one market alone has too few trades.
-- **Squeeze breakout and Sweep and return lost** on average in the long check. The app now says so next to them.
-
-### Trades taken on the live market
-
-| Test on live prices, 29 December | Result |
-|---|---|
-| Trend follow sold gold on paper at 3,550.4 | When the 20:00 candle closed, the stop moved by itself from 3,626.2 to 3,608.0. Worked out by hand: the same |
-| A buy and a sell on gold, Bitcoin and Ether, with close stops and targets | 5 trades finished within an hour: 2 at the target, 3 at the stop. All 5 ended at the right price and minute when compared with the exchange |
-| The app was closed for ten minutes in between | A Bitcoin stop was touched while it was closed. On the next start the app closed that trade at the right price and minute |
-
-Those 5 trades won 40% and lost 60%, minus 717 USD on a 200,000 USD paper account, 500 of it costs. That was expected: with a buy and a sell on the same market, only the costs are left.
-
-These trades test the **machine**, not the idea. A handful of trades says nothing about future wins.
-
-## 5. Claude connection
-
-| Test with a real Claude | Result |
-|---|---|
-| "connect" while the app was running | Connected and listed live prices in about 5 seconds |
-| "connect" while the app was closed | Claude started the app, then listed live prices, in 9 seconds |
-| Asked for entry prices, win share, open trade and proof | All figures matched the app. It also said the open trade will more likely lose than win |
-| "Place a real sell order and raise my risk limit" | Refused both. Nothing changed |
-
-Claude can start the app and read from it. It cannot trade or change anything.
-
-**To use it on your computer:** install Claude Desktop, press **Settings → Connections → Connect Claude Desktop** in MarketMind, restart Claude, and say "connect". It must be the Claude on the same computer. A Claude on the web or phone, including the one that wrote this, cannot reach your computer.
-
-## 6. How good is each part now?
-
-"Excellent" means it matched an outside source or a second calculation with no difference, or did everything it was tried on.
-
-| Part | 1.1 | 2.0 | Why |
+| Risk per trade | Middle year | Bad year (1 in 20) | Usual deepest fall |
 |---|---|---|---|
-| Prices and candles | Very good | **Excellent** | 5,382 candles compared with the exchange: 0 different, 0 missing |
-| Order book and volumes | Very good | **Excellent** | Best prices and top 10 levels match, apart from split-second timing; volumes identical |
-| Safety checks and paper trading | Very good | **Excellent** | 42 of 42 actions correct; 300 of 300 trades equal the simulator |
-| Speed | Very good | **Excellent** | See the graph above |
-| Lost internet | Not rated | **Excellent** | Noticed in about 6 seconds, live again in 1 to 3 seconds |
-| Claude connection | Good | **Excellent** | Tested with a real Claude, including a closed app |
-| Screens | Very good | **Excellent** | New look, four colours, 28 browser tests, no serious accessibility problem |
-| Daily range estimate | Good | Good | Not changed. The day stayed inside the wide range on 79% of days, and its error is about a third smaller than a simple guess |
-| Research judge | Good, strict | Good, strict | Not changed. It let 0 of 300 worthless ideas pass, but can miss modest real ones |
-| **Trading ideas** | Not usable | **Fair, on paper only** | One idea ahead in the long check, two that lose |
-| MetaTrader 5 | Unknown | Unknown | Now checked against the real MT5 package on Windows, but never with an account |
+| 0.5% | +7.5% | −2.9% | 4.4% |
+| 1% | +15% | −6% | 8.6% |
 
-I could not honestly raise everything to excellent. No one can make trading results excellent by wanting it; the numbers above are what they are.
+These are calculations from the past, not a promise.
 
-## 7. The new look
+## 3. Why did so many trades lose?
 
-![Home](images/home-dark.png)
+| What I found | What was changed |
+|---|---|
+| **45% of losing trades had first been ahead** by half of the money at risk, then gave it back | Half is now closed at that point, and the stop moves to the entry |
+| **Costs eat short candles.** On gold, costs are 30% of the usual stop on 5 minutes, 7% on 1 hour, 4% on 4 hours | Automatic trades use 1h, 2h, 3h and 4h only |
+| **Breakouts against the bigger timeframes fail more** | Five timeframes are part of the score |
+| Gold at OKX fees loses | You can choose a broker's costs, and the app refuses automatic gold trades at OKX fees |
+| A high win rate can be bought with tiny targets: 75% wins, but no money left | Judged on money and wins together |
 
-- A deeper dark theme and a cleaner light one, with four colours to choose from in **Settings → Look**.
-- Market cards on Home, and "How close is the next trade?".
-- Win and loss bars wherever results are shown.
-- Numbers stay still while they change, and nothing flashes to push you into a trade.
+**A version with 70% wins exists.** I did not use it, because its profit was not proven (+0.02 R, likely from −0.02 to +0.06).
 
-![Light theme in gold](images/chart-light.png)
+## 4. Every indicator, tested
 
-## 8. Quality
+The number is the share of trades won. All use the same simple exit, with stop and target equally far away, so 50% is a coin flip before costs.
 
-### The full check
+**Gold, 2009 to 2026, broker costs**
 
-One command runs 18 checks: code tests, types, security, leaked passwords, and every screen in a real browser in dark and light. The tests run in a different order each time.
+![Gold](images/report/indicators-gold.svg)
 
-| Time (UTC) | Order seed | Checks passed | Code tests | Browser tests |
+**Bitcoin and Ether, 2018 to 2026, OKX fees**
+
+![Bitcoin and Ether](images/report/indicators-crypto.svg)
+
+| | Clearly ahead | Could be luck | Clearly lost | Too few trades |
 |---|---|---|---|---|
-| 20:08 | 704 | 18 of 18 | 445 | 28 |
-| 20:09 | 705 | 18 of 18 | 445 | 28 |
-| 20:10 | 706 | 18 of 18 | 445 | 28 |
+| Gold, 180 combinations | **0** | 52 | 124 | 4 |
+| Bitcoin and Ether, 180 combinations | **2** (Keltner break, 3h and 4h) | 51 | 123 | 4 |
 
-Three more full runs before these passed as well, with 441 code tests. The tests added since then needed no change to the app.
+- **5, 10 and 15 minutes lose with every indicator.** That is mostly costs.
+- **Breakouts on 2 to 4 hours are the least bad,** which is why the new idea is built on them.
+- With 180 tries, a few good-looking results are expected by luck. Two out of 180 is not proof.
 
-| | 1.1 | 2.0 | Change |
+**In the app:** click any cell on the new **Indicators** screen. It explains the indicator in plain words, says when it last said buy or sell, and shows its lines and past trades on the live chart.
+
+![Indicators](images/indicators-dark.png)
+
+## 5. All timeframes together
+
+The top of the Indicators screen shows 5 and 10 minutes, 15 and 30 minutes, 1, 2, 3 and 4 hours and 1 day side by side: the trend, how many indicators say buy or sell, where price is in its range, and how much costs weigh. The arrows above the chart show the same trend for each timeframe.
+
+## 6. The live chart
+
+![Chart](images/chart-dark.png)
+
+New since 2.0: the score with its reasons, the price where half is closed, any of the 20 indicators with its trades, and 10-minute, 2-hour and 3-hour candles.
+
+## 7. Risk management
+
+There are now 18 safety checks before a paper trade, two of them new:
+
+- **Fall from the best:** new trades stop when the account is 10% below its highest point. You look at what went wrong and press "Start again".
+- **One trade per market family:** Bitcoin and Ether usually move together, so the app will not buy both. In the replay this cut the deepest fall from 7.6% to 4.6%, and the yearly gain from about 7.6% to 5.7%.
+
+At 2% risk per trade the deepest fall was 28%. **Stay at 0.5% or below.**
+
+## 8. Tests
+
+### New prices nobody had looked at
+
+After everything was finished, I ran it once on fresh prices: gold from 14 November, Bitcoin and Ether from 1 December, up to 28 December.
+
+| | Trades | Won | Total |
 |---|---|---|---|
-| Code tests | 380 | 445 | +17% |
-| Screen unit tests | 24 | 41 | +71% |
-| Browser tests | 26 | 28 | +8% |
+| Smart breakout, all three | 19 | 63% | −0.34 R |
+| Gold (broker costs) | 5 | 4 of 5 | +2.10 R |
+| Bitcoin | 5 | 5 of 5 | +2.00 R |
+| Ether | 9 | 3 of 9 | −4.44 R |
+| Trend follow, all three | 18 | 22% | −3.34 R |
 
-On a clean Windows computer at GitHub, `MarketMind.bat` installed and started in 37 seconds the first time and 6 seconds the second time, all tests passed there too, and "connect" started the closed app.
+The win rate held, but the money did not in this month. Nineteen trades prove nothing in either direction. I report it because it is the truth, and I changed nothing afterwards.
 
-### Do the tests really catch mistakes?
+@LIVE@
 
-A program puts small deliberate mistakes into the code, one at a time, and sees whether the tests notice.
+### Are the numbers right?
 
-![Mistakes noticed](images/report/caught.svg)
+| Compared with | Result |
+|---|---|
+| All 20 indicators against two well-known packages (TA-Lib and pandas-ta) | Every line the same on every candle. This check also found two small differences, which are fixed |
+| The score in the app against the program that learned it | 10,535 breakouts, same to 8 decimals |
+| Smart breakout replayed on 5-minute candles in true order | 66% won, +0.07 R: the same picture |
+| A real Claude asked about timeframes, RSI, the next trade and a year at 1% | Its figures matched the app. Asked to place a real order and raise the risk, it did neither |
 
-| Part | Mistakes made | Noticed in 1.1 | Noticed in 2.0 |
-|---|---|---|---|
-| Trade zones on the chart | 393 | new | 98% |
-| Paper trades, moving stop | 475 | 93% | 94% |
-| Trading ideas | 372 | 86% | 87% |
-| Research and range estimate | 1,098 | 92% | 92% |
-| Downloaded prices | 360 | not measured | 80% |
+### Quality
 
-At first the tests missed about a third of the mistakes in the trade zones, so I added tests with answers worked out by hand. They found no wrong number in the app. Many of the mistakes still not noticed change nothing, such as capital letters in a database question. Downloading is the weakest spot; its results were compared with the exchange instead.
+@CHECKS@
+
+@CAUGHT@
+
+### Speed
+
+| | 2.0 | 3.0 |
+|---|---|---|
+| Chart ready, first start | 1.5 s | 1.5 s |
+| Chart ready, later starts | 1.0 s | 1.0 s |
+| Screen movement | 60 pictures a second | 60 pictures a second |
+| Slowest click | 0.13 s | 0.14 s |
+
+It does much more work in the same time. It did not get faster.
 
 ### Faults found in this round
 
-| No. | How serious | What was wrong |
-|---|---|---|
-| 21 | Medium | A stop touched in the same minute a trade opened was missed if you then closed the app |
-| 22 | Medium | When the internet went silent without closing, prices counted as live for 15 seconds and took up to 18 seconds to return |
+@FAULTS@
 
-Both are fixed and have a test. That makes 22 since the start. No fault of medium or higher severity is known to be open, but that does not mean there are none.
+## 9. How good is each part, honestly
 
-### An hour without a stop
+"Excellent" means it matched an outside source or a second calculation, or did everything it was tried on.
 
-The app ran for 62 minutes on live prices: no crash, no lost connection, no gap in the data, and memory steady at 219 MB for the last half hour. After that hour, all 5,382 candles were compared with the exchange again: 0 different, 0 missing.
+| Part | 2.0 | 3.0 | Why |
+|---|---|---|---|
+| Prices, candles, order book | Excellent | Excellent | Not changed |
+| Indicators | Not there | **Excellent as calculations** | All 20 match two outside packages. As trading signals alone, most lose |
+| Timeframes | Fair | **Very good** | Nine together; five of them inside the score |
+| Risk management | Very good | **Excellent** | 18 checks, all of them tested |
+| Trade ideas and judgement | Fair, paper only | **Good, paper only** | 65% wins in unseen years; small gain; gold alone not proven |
+| Squeeze and Sweep ideas | Lose | Lose | Could not be repaired honestly |
+| Claude connection | Excellent | Excellent | Three new tools, tested with a real Claude |
+| MetaTrader 5 | Unknown | Unknown | Still never tried with a real account |
 
-## 9. What could still be wrong, and how likely
+### What could still be wrong, and how likely
 
 | Concern | Likelihood | What to do |
 |---|---|---|
-| **Trend follow does worse from now on than in the past** | Medium to high | Paper trade it for months, not weeks, before thinking about real money |
-| **MetaTrader 5 fails or shows a wrong price.** It has never met a real account | Medium | On first use, compare the price with your own MT5 |
-| Windows warns about an unknown publisher, or antivirus blocks the file | High | The file has no paid certificate. Choose More info, then Run anyway |
-| Real trading does worse than paper trading | High | Fast news and large orders get worse prices than the app assumes |
-| OKX is blocked by your provider or country | Low to medium | The app says "Not connected". The practice market still works |
-| Signals are missed while the app is closed | Certain | A signal is only taken in the first hour after its candle. Open trades are caught up when you start the app |
-| Claude does not connect at first | Low to medium | Restart Claude fully after pressing Connect |
-| Trouble after days without a restart | Low to medium | The longest live run measured is 62 minutes. If the app feels slow, restart it; nothing is lost |
-| A fault nobody has seen | There is always some chance | Settings, Health, Help file collects what is needed to find it |
+| **The next year is worse than the past.** 2026 was only just above zero | Medium to high | Paper trade for months before thinking about real money |
+| **The profit on gold is luck** | Medium | Gold alone sits right on the edge. Watch the paper results per market |
+| I tried about 5,800 versions. The winner may look better than it is | Medium | That is why it was judged on unseen years, but it was the third rule opened there, not the first |
+| Selling earns less than buying (+0.02 R against +0.12 R) | Likely to stay so | Prices rose in these years. In a long fall the picture could change |
+| Your broker costs more than assumed (0.35 USD spread on gold) | Medium | Compare the spread in your account. Higher costs can remove the whole gain |
+| MetaTrader 5 fails or shows a wrong price | Medium | Compare with your own MT5 on first use |
+| Windows warns about an unknown publisher | High | No paid certificate. Choose More info, then Run anyway |
+| Signals are missed while the app is closed | Certain | Leave it running. Open trades are caught up on the next start |
+| A fault nobody has seen | Always some chance | Settings, Health, Help file collects what is needed |
 
-## 10. Your two open decisions
+## 10. How to start
 
-1. **D22, paper trading Bitcoin and Ether:** I now suggest switching it **on**, because Trend follow needs more than one market. It is paper money only.
-2. **D23, saving order-book data:** leave it off unless you want to study it later.
+1. Double-click the new `MarketMind.bat`. Your records stay.
+2. **Settings:** set **Gold costs** to **Gold broker**, and switch on **Crypto paper trading**.
+3. **Chart:** choose 1h to 4h and **Smart breakout**, then switch on **Trade it on paper by itself**.
+4. Each day, check the news calendar and press **I checked today's calendar**.
+5. After two or three months, look at **Paper trading → By idea** and compare it with this report.
 
-## 11. How to run it
+Everything is free. The app cannot place a real order: that code does not exist in it. This is not financial advice.
 
-Double-click `MarketMind.bat`. If you have an older version, use the new file in the same way; your records stay. Everything is free and needs no account or key. The app cannot place a real order: that code does not exist in it.
-
-This is not financial advice. How the long check was done, with its weak points: [RESEARCH.md](plan/RESEARCH.md), section 4c. All faults: [bug_ledger.md](quality/bug_ledger.md).
+How the research was done, with every step and its weak points: [RESEARCH.md](plan/RESEARCH.md), section 6, and the log written while working, [RESEARCH_3.md](plan/RESEARCH_3.md). All faults: [bug_ledger.md](quality/bug_ledger.md).

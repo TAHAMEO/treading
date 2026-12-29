@@ -183,8 +183,9 @@ came out as expected and the money about even or worse. So few trades prove noth
 **Every indicator.** `python scripts/indicator_check.py <folder>` follows every signal of 20 well-known indicators on 9 candle lengths with one simple exit:
 stop two usual candles away, target at the same distance. That is 4.55 million trades. On gold none of 180 combinations came out clearly ahead and 124
 clearly lost. On Bitcoin and Ether two did (Keltner break on 3 and 4 hours), and 123 lost. With 180 tries, a few good-looking ones are expected by luck alone.
-The calculations were compared with the open-source package [ta](https://github.com/bukosabino/ta): the same signals on 99.97% to 100% of
-candles, except Parabolic SAR (98%, a different start).
+The calculations were compared with [TA-Lib](https://ta-lib.org/) and
+[pandas-ta](https://github.com/xgboosted/pandas-ta-classic). That showed small differences in Supertrend and Parabolic SAR (bug 24). They were fixed, the whole
+table was measured again, and no verdict changed. Now every line of all 20 is the same.
 
 **Risk.** Replayed from 2022 with 0.5% at risk per trade, Smart breakout made about 7.6% a year with a worst fall of 7.6%. Holding only one of Bitcoin and Ether in
 the same direction cut the worst fall to 4.6% and the yearly gain to about 5.7%. At 2% per trade the worst fall was 28%. Halving the size after a

@@ -91,9 +91,9 @@ def supertrend(s: Series, w: int = 10, width: float = 3.0) -> tuple[F, F]:
         top = middle + reach if middle + reach < top or close[i - 1] > top else top
         bottom = middle - reach if middle - reach > bottom or close[i - 1] < bottom else bottom
         if way > 0 and close[i] < bottom:
-            way, top = -1.0, middle + reach
+            way = -1.0
         elif way < 0 and close[i] > top:
-            way, bottom = 1.0, middle - reach
+            way = 1.0
         out[i], line[i] = way, bottom if way > 0 else top
     return out, line
 
@@ -108,14 +108,14 @@ def parabolic(s: Series, start: float = 0.02, limit: float = 0.2) -> tuple[F, F]
         near = (i - 1, max(i - 2, 0))
         if way > 0:
             dot = min(dot, *(low[k] for k in near))
-            if low[i] < dot:
-                way, dot, best, speed = -1, best, low[i], start
+            if low[i] <= dot:
+                way, dot, best, speed = -1, max(best, high[i], high[i - 1]), low[i], start
             elif high[i] > best:
                 best, speed = high[i], min(speed + start, limit)
         else:
             dot = max(dot, *(high[k] for k in near))
-            if high[i] > dot:
-                way, dot, best, speed = 1, best, high[i], start
+            if high[i] >= dot:
+                way, dot, best, speed = 1, min(best, low[i], low[i - 1]), high[i], start
             elif low[i] < best:
                 best, speed = low[i], min(speed + start, limit)
         out[i], dots[i] = way, dot
