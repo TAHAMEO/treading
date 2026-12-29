@@ -16,7 +16,7 @@ export interface Instrument {
 }
 export interface Settings {
   risk_per_trade_pct: string; max_daily_loss_pct: string; max_open_risk_pct: string; max_open_trades: number; max_cost_share_pct: string; max_leverage: string; news_block_minutes: number;
-  kill_switch: boolean; crypto_paper_trading: boolean; record_market_data: boolean; news_checked_day: string; mt5_enabled: boolean; mt5_login: number | null; mt5_server: string; mt5_symbol: string;
+  kill_switch: boolean; auto_paper: boolean; crypto_paper_trading: boolean; record_market_data: boolean; news_checked_day: string; mt5_enabled: boolean; mt5_login: number | null; mt5_server: string; mt5_symbol: string;
 }
 export interface Account { balance: string; floating: string; equity: string; day_start: string; open_risk: string; open_trades: string }
 export interface Notice { id: string; ts: number; kind: string; text: string }
@@ -50,13 +50,22 @@ export interface Evidence { symbol: string; timeframe: Timeframe; groups: Groups
 export interface Check { order: number; code: string; name: string; passed: boolean; message: string }
 export type ResearchVerdict = "PASSED" | "NOT_PROVEN" | "TOO_FEW_TRADES" | "NOT_TESTED";
 export interface Setup {
-  id: string; symbol: string; timeframe: Timeframe; strategy: string; side: Side; created_ts: number; expires_ts: number; entry: number; stop: number; target: number; reason: string;
+  id: string; symbol: string; timeframe: Timeframe; strategy: string; side: Side; created_ts: number; expires_ts: number; entry: number; stop: number; target: number | null; trail: number; reason: string; long_check: LongResult | null; taken: boolean;
   strategy_name: string; idea: string; instrument: string; decimals: number; simulated: boolean; volume_name: string; verdict: "ELIGIBLE" | "BLOCKED"; primary: Check | null; checks: Check[]; live_entry: string | null;
   size: { volume: string; risk_budget: string; loss_at_stop: string; cost_at_stop: string; notional: string } | null; research: ResearchVerdict; groups: Groups; readings: Reading[];
 }
-export interface Idea { id: string; name: string; idea: string; filter: string }
+export interface Idea { id: string; name: string; idea: string; filter: string; timeframes: Timeframe[] }
+export interface Score { trades: number; wins: number; losses: number; win_rate: number | null; average_win: number | null; average_loss: number | null; mean_r: number | null; total_r: number }
+export interface LongSummary { trades: number; win_rate: number; mean_r: number; low: number; high: number; profit_factor: number; average_win: number; average_loss: number; worst_drop_r: number }
+export interface LongResult { all: LongSummary; groups: Record<string, LongSummary>; markets_up: number; markets: number; years: [year: number, mean: number, trades: number][] }
+export interface LongCheck { made: string; until: string; ideas: Record<string, LongResult> }
+export interface PlanLevel { side: Side; price: number; stop: number; target: number | null }
+export interface PlanTrade { side: Side; from: number; to: number; entry: number; exit: number; stop: number; r: number; reason: string }
+export interface PlanIdea { id: string; name: string; idea: string; timeframes: Timeframe[]; research: ResearchVerdict }
+export type PlanFit = PlanIdea & { fits: true; text: string; levels: PlanLevel[]; signal: boolean; running: PlanTrade | null; trades: PlanTrade[]; score: Score; since: number; long_check: LongResult | null; auto: boolean };
+export interface Plan { symbol: string; timeframe: Timeframe; ideas: (PlanFit | (PlanIdea & { fits: false }))[] }
 export interface Setups { setups: Setup[]; strategies: Idea[] }
-export interface OpenTrade { id: number; symbol: string; name: string; strategy: string; timeframe: string; side: Side; volume: string; volume_name: string; entry: string; stop: string; target: string; risk: string; opened_ts: number; decimals: number; note: string; reason: string; price: string | null; floating: string | null }
+export interface OpenTrade { id: number; symbol: string; name: string; strategy: string; timeframe: string; side: Side; volume: string; volume_name: string; entry: string; stop: string; target: string | null; trail: number; risk: string; opened_ts: number; decimals: number; note: string; reason: string; price: string | null; floating: string | null }
 export interface ClosedTrade { id: number; symbol: string; name: string; strategy: string; timeframe: string; side: Side; volume: string; entry: string; exit: string; opened_ts: number; closed_ts: number; exit_reason: string; gross: string; costs: string; net: string; r: number; note: string; reason: string; decimals: number }
 export interface Paper {
   ledger: "PAPER" | "PRACTICE";
@@ -74,7 +83,7 @@ export interface Study {
 }
 /** One line per finished test. The full test is loaded only when it is opened. */
 export interface StudyLine { id: number; ts: number; symbol: string; cost_symbol: string; strategy: string; timeframe: string; verdict: ResearchVerdict; chance_real: number | null; trades: number; mean_r: number | null; low: number | null; high: number | null }
-export interface Research { data: { symbol: string; name: string; bars: number; first_ts: number | null; last_ts: number | null }[]; results: StudyLine[]; strategies: Idea[]; trials: number; job: Job }
+export interface Research { data: { symbol: string; name: string; bars: number; first_ts: number | null; last_ts: number | null }[]; results: StudyLine[]; strategies: Idea[]; trials: number; job: Job; long_check: LongCheck }
 export interface LargeTraders { error: string; rank: number | null; weeks: [ts: number, long: number, short: number, net: number, oi: number][] }
 export interface Diagnostics {
   now: number; version: string; system: string; python: string; uptime_ms: number; loop_ms: number; system_errors: string[]; tasks: { name: string; running: boolean }[];

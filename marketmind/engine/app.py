@@ -5,9 +5,12 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import multiprocessing
+import os
 import sqlite3
 from collections import deque
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, replace
 from decimal import Decimal
 from pathlib import Path
@@ -19,24 +22,25 @@ import keyring
 from marketmind.core.clock import day_start, now_ms, utc_day
 from marketmind.core.instruments import INSTRUMENTS, Instrument
 from marketmind.core.logs import write_crash_report
-from marketmind.core.types import TIMEFRAMES, Availability, Bar, Reading, Setup, Side, to_decimal
+from marketmind.core.types import TIMEFRAMES, Availability, Reading, Setup, Side, to_decimal
 from marketmind.data import cftc, history, mt5_readonly
 from marketmind.data.demo import DemoFeed
 from marketmind.data.okx import OkxError, OkxFeed, OkxRest
 from marketmind.data.recorder import FLUSH_MS, Recorder
-from marketmind.engine import store
+from marketmind.engine import plan, store
 from marketmind.engine.analysis import HIGHER, Analysis, analyse
 from marketmind.engine.market import MarketState
 from marketmind.evidence.readings import View, combine, read_all
 from marketmind.ledger.ledger import LedgerBook, LedgerName
 from marketmind.paper import broker as paper
-from marketmind.research import backtest, forecast
+from marketmind.research import batch, forecast
 from marketmind.risk.gate import GateInput, GateResult, evaluate
-from marketmind.strategy.signals import STRATEGIES, Params, Signal
+from marketmind.strategy.signals import GRID, STRATEGIES, Params, Signal
 
 log = logging.getLogger("marketmind.engine")
 SETUP_TIMEFRAMES = ("15m", "1h", "4h")
-STUDY_TIMEFRAMES = SETUP_TIMEFRAMES
+AUTO_WINDOW = 4
+"""An automatic paper trade may start only in the first quarter of the candle after its signal."""
 ZERO = Decimal(0)
 OFFLINE_GAP_MS = 60_000
 
@@ -69,6 +73,7 @@ class Engine:
         self.lag_ms = 0.0
         self.started_ts = now_ms()
         self._analysis: dict[tuple[str, str], tuple[int, Analysis | None]] = {}
+        self._plans: dict[tuple[str, str], tuple[Analysis, list[dict[str, Any]]]] = {}
         self._seen_bar: dict[tuple[str, str], int] = {}
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._jobs: set[asyncio.Task[None]] = set()
@@ -86,6 +91,7 @@ class Engine:
         if self.online:
             for state in self.states.values():
                 if state.inst.source == "okx":
+                    history.recall(self.market_db, state, now_ms())
                     self._spawn(state.inst.symbol, OkxFeed(state, rest).run)
             self._spawn("cftc", self._cot_loop)
             self._spawn("forecast", self._forecast_loop)
@@ -101,6 +107,7 @@ class Engine:
             await self._client.aclose()
         self.recorder.flush(now_ms())
         self._save_checked()
+        self._remember_bars()
         self.db.close()
         self.market_db.close()
 
@@ -176,6 +183,8 @@ class Engine:
                 if self.settings.record_market_data and not state.inst.simulated and state.book.usable:
                     self.recorder.sample(state, now)
             self._find_setups(state, now)
+        if second and self.settings.auto_paper:
+            self._auto_trade(now)
         self._watch_trades(now)
         self._watch_alerts(now)
         self.setups = {k: s for k, s in self.setups.items() if now < s.expires_ts}
@@ -183,6 +192,7 @@ class Engine:
             self.recorder.flush(now)
             self.recorder.last_flush = now
             self._save_checked()
+            self._remember_bars()
         self.heartbeat["engine"] = now
 
     def analysis(self, symbol: str, timeframe: str) -> Analysis | None:
@@ -197,6 +207,16 @@ class Engine:
         result = analyse(bars, timeframe)
         self._analysis[key] = (stamp, result)
         return result
+
+    def plans(self, symbol: str, timeframe: str) -> list[dict[str, Any]]:
+        """Worked out once per closed candle."""
+        a = self.analysis(symbol, timeframe)
+        if a is None:
+            return []
+        known = self._plans.get((symbol, timeframe))
+        if known is None or known[0] is not a:
+            known = self._plans[symbol, timeframe] = (a, plan.plans(a, self.states[symbol].inst.costs))
+        return known[1]
 
     def _find_setups(self, state: MarketState, now: int) -> None:
         symbol = state.inst.symbol
@@ -215,18 +235,19 @@ class Engine:
             if a is None:
                 continue
             for strategy in STRATEGIES.values():
+                if timeframe not in strategy.timeframes:
+                    continue
                 for sig in strategy.signals(a.context, Params())[-1:]:
                     if sig.index == len(a.context.s) - 1:
                         self._add_setup(state.inst, timeframe, strategy.id, sig, a, last.ts + TIMEFRAMES[timeframe])
 
     def _add_setup(self, inst: Instrument, timeframe: str, strategy: str, sig: Signal, a: Analysis, ts: int) -> None:
         entry = float(a.context.s.close[-1])
-        reach = abs(entry - sig.stop) * sig.reward
-        long = sig.side is Side.LONG
+        reach = abs(entry - sig.stop) * (sig.reward if sig.side is Side.LONG else -sig.reward)
         setup = Setup(
             f"{inst.symbol}-{timeframe}-{strategy}-{ts}", inst.symbol, timeframe, strategy, sig.side, ts,
             ts + TIMEFRAMES[timeframe], entry, round(float(sig.stop), inst.decimals + 1),
-            round(float(entry + reach if long else entry - reach), inst.decimals + 1), sig.reason,
+            None if sig.trail else round(float(entry + reach), inst.decimals + 1), sig.reason, sig.trail,
         )  # fmt: skip
         if setup.id not in self.setups:
             self.setups[setup.id] = setup
@@ -267,7 +288,8 @@ class Engine:
                 quote=state.quote if state.connected else None,
                 bars_ok=bars_status is Availability.VERIFIED, bars_note=note,
                 book_ok=state.book.usable, side=setup.side,
-                stop=to_decimal(setup.stop), target=to_decimal(setup.target), expires_ts=setup.expires_ts,
+                stop=to_decimal(setup.stop),
+                target=None if setup.target is None else to_decimal(setup.target), expires_ts=setup.expires_ts,
                 equity=account["equity"], day_start_equity=account["day_start"], open_risk=account["open_risk"],
                 open_trades=int(account["open_trades"]), events=events,
             )
@@ -293,6 +315,32 @@ class Engine:
         self.checked[trade_id] = now
         return trade_id
 
+    def taken(self, setup: Setup) -> bool:
+        return bool(
+            self.db.execute(
+                "SELECT 1 FROM trades WHERE symbol=? AND strategy=? AND timeframe=? AND (opened_ts>=? OR status='OPEN')",
+                (setup.symbol, setup.strategy, setup.timeframe, setup.created_ts),
+            ).fetchone()
+        )
+
+    def _auto_trade(self, now: int) -> None:
+        """Takes allowed setups on paper, only for ideas that passed the long check, and one at a time like in the tests."""
+        for setup in list(self.setups.values()):
+            if not plan.earned(setup.strategy, setup.timeframe):
+                continue
+            late = now - setup.created_ts > TIMEFRAMES[setup.timeframe] // AUTO_WINDOW
+            if late or self.taken(setup) or self.judge(setup, now).primary is not None:
+                continue
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                trade_id = self.open_paper_trade(setup, now)
+                self.db.execute("COMMIT")
+            except BaseException:
+                self.db.execute("ROLLBACK")
+                raise
+            name = self.states[setup.symbol].inst.name
+            self.notice("info", f"Paper trade {trade_id} opened by itself: {STRATEGIES[setup.strategy].name}, {name}.")
+
     # --- open trades and alerts ------------------------------------------------------------------------
     def _watch_trades(self, now: int) -> None:
         for stored in self.broker.open_trades():
@@ -301,8 +349,15 @@ class Engine:
             quote = state.quote
             if quote is None or now - quote.ts > 15_000:
                 continue
-            if now - t.checked_ts > OFFLINE_GAP_MS and not self._catch_up(t, state, now):
-                continue
+            if now - t.checked_ts > OFFLINE_GAP_MS:
+                caught = self._catch_up(t, state, now)
+                if caught is None:
+                    continue
+                t = caught
+            elif t.trail:
+                for moved in self._moves(t):
+                    t = moved
+                self._save_stop(stored, t, state.inst)
             hit = paper.check_quote(t, quote, state.inst)
             if hit is None and now >= t.expires_ts:
                 price = quote.bid if t.is_long else quote.ask
@@ -313,19 +368,52 @@ class Engine:
             else:
                 self.checked[t.id] = now
 
-    def _catch_up(self, t: paper.PaperTrade, state: MarketState, now: int) -> bool:
-        """After a pause, replay the missed candles first. Returns True when it is safe to go on with live prices."""
+    def _moves(self, t: paper.PaperTrade) -> list[paper.PaperTrade]:
+        """A moving stop: the trade after each candle of its own timeframe that has closed since the last move."""
+        out: list[paper.PaperTrade] = []
+        rows = self.states[t.symbol].bars.get(t.timeframe, []) if t.trail else []
+        last = next((b for b in reversed(rows) if b.closed), None)
+        if last is None or last.ts < t.moved_ts:
+            return out
+        a = self.analysis(t.symbol, t.timeframe)
+        if a:
+            step, s = TIMEFRAMES[t.timeframe], a.context.s
+            known = dict(zip(s.ts.tolist(), a.context.v.atr.tolist(), strict=True))
+            for b in (x for x in rows if x.closed):
+                atr = known.get(b.ts, 0.0)
+                # The candle of the signal itself set the first stop, so following starts with the next one.
+                if b.ts >= t.moved_ts and atr > 0:
+                    t = paper.follow(t, b, step, atr, self.states[t.symbol].inst.decimals)
+                    out.append(t)
+        return out
+
+    def _save_stop(self, before: paper.PaperTrade, t: paper.PaperTrade, inst: Instrument) -> None:
+        if t.moved_ts == before.moved_ts:
+            return
+        self.broker.move_stop(t)
+        if t.stop != before.stop:
+            self.notice("info", f"Paper trade {t.id} on {inst.name}: the stop moved to {t.stop:.{inst.decimals}f}.")
+
+    def _catch_up(self, t: paper.PaperTrade, state: MarketState, now: int) -> paper.PaperTrade | None:
+        """After a pause, replay the missed candles first. Returns the trade when it is safe to go on with live prices."""
+        stored = t
         for step_name, step in TIMEFRAMES.items():
             rows = state.closed_bars(step_name)
             if rows and rows[0].ts <= t.checked_ts:
                 if now > rows[-1].ts + 2 * step + 5000 and state.inst.kind != "cfd":
-                    return False
-                hit = paper.check_bars(t, rows, step, state.inst)
-                if hit:
-                    self._close(t, *hit, state.inst)
-                    return False
-                return True
-        return False
+                    return None
+                # A moving stop moves between the missed candles, exactly when it would have moved live.
+                for later in [*self._moves(t), None]:
+                    until = later.moved_ts if later else now
+                    hit = paper.check_bars(t, [b for b in rows if b.ts + step <= until], step, state.inst)
+                    if hit:
+                        self._close(t, *hit, state.inst)
+                        return None
+                    if later:
+                        t = replace(later, checked_ts=max(t.checked_ts, until))
+                self._save_stop(stored, t, state.inst)
+                return t
+        return None
 
     def _close(self, t: paper.PaperTrade, price: Decimal, reason: str, ts: int, inst: Instrument) -> None:
         self.db.execute("BEGIN IMMEDIATE")
@@ -344,6 +432,13 @@ class Engine:
             "UPDATE trades SET checked_ts = ? WHERE id = ? AND status = 'OPEN'",
             [(ts, i) for i, ts in self.checked.items()],
         )
+
+    def _remember_bars(self) -> None:
+        """So the next start can show charts at once, and only has to fetch what came after."""
+        for state in self.states.values():
+            if state.inst.source == "okx":
+                history.remember(self.market_db, state)
+        self.market_db.commit()
 
     def _watch_alerts(self, now: int) -> None:
         for r in self.db.execute("SELECT * FROM alerts WHERE fired_ts IS NULL").fetchall():
@@ -433,18 +528,13 @@ class Engine:
         return last.to_dict()
 
     async def run_study(self, symbol: str, strategy: str, timeframe: str, cost_symbol: str) -> None:
-        bars, checked = await self._checked_history(symbol)
-        await self._study(bars, checked, symbol, strategy, timeframe, cost_symbol)
+        await self._study_all([(symbol, strategy, timeframe, cost_symbol)], skip_done=False)
 
-    async def _checked_history(self, symbol: str) -> tuple[list[Bar], history.DataCheck]:
-        def work() -> tuple[list[Bar], history.DataCheck]:
-            bars = history.load(self.market_db, symbol)
-            return bars, history.check(bars)
-
-        bars, checked = await asyncio.to_thread(work)
+    async def _checked_history(self, symbol: str) -> history.DataCheck:
+        checked = await asyncio.to_thread(lambda: history.check(history.load(self.market_db, symbol)))
         if not checked.usable:
             raise ValueError(checked.summary)
-        return bars, checked
+        return checked
 
     async def run_all_studies(self) -> None:
         """Every idea, candle length and market with downloaded history. Tests already done on this exact data are skipped."""
@@ -452,41 +542,60 @@ class Engine:
         ready = [s for s in okx if history.stored(self.market_db, s)[0]]
         if not ready:
             raise ValueError("Download the history of at least one market first.")
-        plan = [
-            (symbol, costs, strategy, timeframe)
+        todo = [
+            (symbol, strategy, timeframe, costs)
             for symbol in ready
             for costs in ((symbol, "XAUUSD") if INSTRUMENTS[symbol].is_gold else (symbol,))
             for strategy in STRATEGIES
-            for timeframe in STUDY_TIMEFRAMES
+            for timeframe in STRATEGIES[strategy].timeframes
         ]
-        data = {s: await self._checked_history(s) for s in ready}
-        for n, (symbol, costs, strategy, timeframe) in enumerate(plan, 1):
-            bars, checked = data[symbol]
-            done = self.db.execute(
-                "SELECT 1 FROM research WHERE symbol=? AND cost_profile=? AND strategy=? AND timeframe=? AND fingerprint=?",
-                (symbol, costs, strategy, timeframe, checked.fingerprint),
-            ).fetchone()
-            if done is None:
-                name = f"{STRATEGIES[strategy].name}, {timeframe}, {INSTRUMENTS[symbol].name}"
-                self.job["text"] = f"Test {n} of {len(plan)}: {name}"
-                await self._study(bars, checked, symbol, strategy, timeframe, costs)
+        await self._study_all(todo, skip_done=True)
 
-    def tries(self, leave_out: str = "") -> int:
+    async def _study_all(self, wanted: list[tuple[str, str, str, str]], skip_done: bool) -> None:
+        data = {s: await self._checked_history(s) for s in dict.fromkeys(p[0] for p in wanted)}
+        done = {
+            tuple(r)
+            for r in self.db.execute("SELECT symbol, strategy, timeframe, cost_profile, fingerprint FROM research").fetchall()
+        }
+        todo = [p for p in wanted if not (skip_done and (*p, data[p[0]].fingerprint) in done)]
+        # Every test in this batch is held against all the others too, so the order they finish in changes nothing.
+        planned = {p: len(STRATEGIES[p[1]].choices) + 3 * len(GRID) for p in todo}
+        earlier = self.tries([f"|{'|'.join(p)}|" for p in todo])
+        groups: dict[tuple[str, str], list[batch.Test]] = {}
+        for p in todo:
+            past = earlier + sum(planned.values()) - planned[p]
+            groups.setdefault((p[0], p[2]), []).append(batch.Test(*p, past))
+        finished = 0
+
+        async def run(pool: ProcessPoolExecutor, tests: list[batch.Test]) -> None:
+            nonlocal finished
+            symbol = tests[0].symbol
+            work = (self.folder / "history.db", data[symbol].last_ts, tests)
+            bodies = await asyncio.get_running_loop().run_in_executor(pool, batch.run_group, *work)
+            for test, body in zip(tests, bodies, strict=True):
+                self._save_study(test, body, data[symbol])
+            finished += len(tests)
+            self.job["text"] = f"Finished {finished} of {len(todo)} tests"
+
+        self.job["text"] = f"Running {len(todo)} tests"
+        workers = max(1, min(4, (os.cpu_count() or 2) - 1, len(groups)))
+        # Longest first: short candles take the most time.
+        order = sorted(groups.values(), key=lambda g: TIMEFRAMES[g[0].timeframe])
+        with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as pool:
+            try:
+                await asyncio.gather(*(run(pool, g) for g in order))
+            except BaseException:
+                pool.shutdown(wait=False, cancel_futures=True)
+                raise
+
+    def tries(self, leave_out: Sequence[str] = ()) -> int:
         """Versions tried so far. One tried again on newer data is still the same version, so it counts once."""
-        query = "SELECT COUNT(DISTINCT substr(key, instr(key, '|'))) FROM trials WHERE key NOT LIKE ?"
-        return int(self.db.execute(query, (leave_out,)).fetchone()[0])
+        rows = self.db.execute("SELECT DISTINCT substr(key, instr(key, '|')) FROM trials").fetchall()
+        return sum(not r[0].startswith(tuple(leave_out)) for r in rows)
 
-    async def _study(
-        self, bars: list[Bar], checked: history.DataCheck, symbol: str, strategy: str, timeframe: str, cost_symbol: str
-    ) -> None:
-        prefix = f"{checked.fingerprint}|"
-        key = f"{prefix}{symbol}|{strategy}|{timeframe}|{cost_symbol}|"
-        past = self.tries(f"%|{symbol}|{strategy}|{timeframe}|{cost_symbol}|%")
-        body = await asyncio.to_thread(
-            lambda: backtest.study(
-                history.resample(bars, timeframe), timeframe, strategy, INSTRUMENTS[cost_symbol].costs, past
-            )
-        )
+    def _save_study(self, test: batch.Test, body: dict[str, Any], checked: history.DataCheck) -> None:
+        name = (test.symbol, test.strategy, test.timeframe, test.cost_symbol)
+        key = f"{checked.fingerprint}|{'|'.join(name)}|"
         body["data"] = checked.to_dict()
         trials = body.pop("new_trials")
         self.db.execute("BEGIN IMMEDIATE")
@@ -498,7 +607,7 @@ class Engine:
             self.db.execute(
                 "INSERT INTO research(ts, symbol, strategy, timeframe, cost_profile, fingerprint, body) "
                 "VALUES (?,?,?,?,?,?,?)",
-                (now_ms(), symbol, strategy, timeframe, cost_symbol, checked.fingerprint, json.dumps(body)),
+                (now_ms(), *name, checked.fingerprint, json.dumps(body)),
             )
             self.db.execute("COMMIT")
         except BaseException:

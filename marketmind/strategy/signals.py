@@ -1,4 +1,4 @@
-"""The two trading ideas under test, their unfiltered versions, and simple yardsticks.
+"""The trading ideas under test, their unfiltered versions, and simple yardsticks.
 
 Live setups and backtests call the same functions, so what is tested is what is shown.
 """
@@ -12,7 +12,7 @@ import numpy as np
 
 from marketmind.core.types import Side
 from marketmind.features.structure import Event
-from marketmind.features.volatility import SQUEEZE_RANK, Series, Volatility
+from marketmind.features.volatility import SQUEEZE_RANK, F, Series, Volatility, rolling_max, rolling_min
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,6 +22,8 @@ class Signal:
     stop: float
     reward: float
     reason: str
+    trail: float = 0.0
+    """Above zero: no target and no time limit. The stop follows the best close, this many ATR behind it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +40,7 @@ class Context:
     timeframe_ms: int
 
 
+GRID = tuple(Params(stop, reward) for stop in (1.5, 2.5) for reward in (1.5, 2.0, 3.0))
 SignalFn = Callable[[Context, Params], list[Signal]]
 
 
@@ -137,6 +140,42 @@ def random_entries(ctx: Context, p: Params) -> list[Signal]:
     return out
 
 
+TREND_BARS = 120
+TREND_ATR = 3.0
+
+
+def trend_levels(s: Series, bars: int = TREND_BARS) -> tuple[F, F]:
+    """The highest high and lowest low of the `bars` candles before each candle."""
+    high, low = np.full(len(s), np.nan), np.full(len(s), np.nan)
+    if len(s) > bars:
+        high[bars:] = rolling_max(s.high, bars)[bars - 1 : -1]
+        low[bars:] = rolling_min(s.low, bars)[bars - 1 : -1]
+    return high, low
+
+
+def _trend(ctx: Context, reward: float, trail: float) -> list[Signal]:
+    s, atr = ctx.s, ctx.v.atr
+    high, low = trend_levels(s)
+    up, down = (atr > 0) & (s.close > high), (atr > 0) & (s.close < low)
+    out = []
+    for i in np.flatnonzero(up | down).tolist():
+        close, gap = float(s.close[i]), TREND_ATR * float(atr[i])
+        if up[i]:
+            out.append(Signal(i, Side.LONG, close - gap, reward, "Price closed above its 20-day high.", trail))
+        else:
+            out.append(Signal(i, Side.SHORT, close + gap, reward, "Price closed below its 20-day low.", trail))
+    return out
+
+
+def trend_follow(ctx: Context, _: Params) -> list[Signal]:
+    """Its settings were fixed before it was tested, so there is nothing to choose here."""
+    return _trend(ctx, 0.0, TREND_ATR)
+
+
+def trend_fixed_target(ctx: Context, p: Params) -> list[Signal]:
+    return _trend(ctx, p.reward, 0.0)
+
+
 @dataclass(frozen=True, slots=True)
 class Strategy:
     id: str
@@ -145,11 +184,18 @@ class Strategy:
     signals: SignalFn
     without_filter: SignalFn
     filter_name: str
+    timeframes: tuple[str, ...] = ("15m", "1h", "4h")
+    choices: tuple[Params, ...] = GRID
 
 
 STRATEGIES: dict[str, Strategy] = {
     s.id: s
     for s in (
+        Strategy(
+            "trend_follow", "Trend follow",
+            "When price closes beyond its 20-day high or low, follow it. No target: the stop moves along behind price.",
+            trend_follow, trend_fixed_target, "the moving stop", ("4h",), (Params(TREND_ATR, 0.0),),
+        ),
         Strategy(
             "squeeze_breakout", "Squeeze breakout",
             "When price has been unusually quiet, follow the first close outside the Bollinger Bands.",

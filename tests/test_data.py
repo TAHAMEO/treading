@@ -1,7 +1,9 @@
 """Feeds: OKX messages, the MT5 stand-in, the weekly report, history checks, recorder, research and forecast."""
 
+import asyncio
 import sqlite3
 from dataclasses import replace
+from decimal import Decimal
 from types import SimpleNamespace
 
 import httpx
@@ -11,8 +13,9 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from marketmind.core.clock import now_ms
 from marketmind.core.instruments import INSTRUMENTS
-from marketmind.core.types import TIMEFRAMES, Availability, Bar, Direction, Reading
+from marketmind.core.types import TIMEFRAMES, Availability, Bar, Direction, Quote, Reading
 from marketmind.data import cftc, history, mt5_readonly, okx
 from marketmind.data.demo import DemoFeed
 from marketmind.data.okx import OkxError, OkxFeed, OkxRest, parse_liquidations
@@ -60,6 +63,49 @@ def test_okx_trades_errors_and_reconnect():
         f.handle({"event": "error", "msg": "bad"})
     state.lost_connection("gone")
     assert state.status("funding", START) == (A.NOT_CONNECTED, "gone")
+
+
+async def test_a_line_that_goes_silent_is_noticed_and_given_up(monkeypatch):
+    """A lost Wi-Fi signal closes nothing: the messages simply stop."""
+    monkeypatch.setattr(okx, "QUIET_SECONDS", 0.05)
+    state = MarketState(INSTRUMENTS["BTC-PERP"])
+    state.quote, state.ok_ts["quote"] = Quote(Decimal(1), Decimal(2), now_ms()), now_ms()
+    sent, at_goodbye = [], []
+
+    class Line:
+        answers = 2
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            at_goodbye.append(state.connected)
+
+        async def send(self, text):
+            sent.append(text)
+
+        async def recv(self):
+            if sent[-1] == "ping" and Line.answers:
+                Line.answers -= 1
+                sent.append("answered")
+                return "pong"
+            await asyncio.Event().wait()
+
+    def dial(_url, **options):
+        assert options["close_timeout"] <= 1
+        return Line()
+
+    monkeypatch.setattr(okx.websockets, "connect", dial)
+    feed = okx.OkxFeed(state, None)
+
+    async def nothing():
+        pass
+
+    monkeypatch.setattr(feed, "_fill_trades", nothing)
+    with pytest.raises(TimeoutError):
+        await asyncio.wait_for(feed._socket_once(), 5)
+    assert sent[1:] == ["ping", "answered", "ping", "answered", "ping"], "a quiet market that answers is left alone"
+    assert at_goodbye == [False], "prices must stop counting as live before the slow goodbye"
 
 
 def test_a_lost_connection_shows_at_once():
@@ -344,7 +390,7 @@ def test_backtest_does_not_see_the_future():
 
 
 def test_a_strategy_with_no_edge_is_not_proven():
-    r = backtest.study(random_bars(9000, 5), "15m", "sweep_reversal", INSTRUMENTS["XAUUSD"].costs, 0)
+    r = backtest.study(backtest.Shared(random_bars(9000, 5), "15m"), "sweep_reversal", INSTRUMENTS["XAUUSD"].costs, 0)
     assert r["verdict"] in ("NOT_PROVEN", "TOO_FEW_TRADES")
     assert r["trials"] == len(r["new_trials"]) == 24
     assert all(point[0] >= r["unseen_from"] for curve in r["curves"].values() for point in curve)

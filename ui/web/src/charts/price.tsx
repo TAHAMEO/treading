@@ -1,44 +1,15 @@
 import {
-  type CandlestickData, CandlestickSeries, createChart, createSeriesMarkers, CrosshairMode, type IChartApi, type IPrimitivePaneRenderer, type IPrimitivePaneView,
-  type ISeriesApi, type ISeriesMarkersPluginApi, type ISeriesPrimitive, type LineData, LineSeries, LineStyle, type SeriesAttachedParameter, type SeriesMarker, TickMarkType, type Time, type UTCTimestamp, type WhitespaceData,
+  type CandlestickData, CandlestickSeries, createChart, createSeriesMarkers, CrosshairMode, HistogramSeries, type IChartApi,
+  type ISeriesApi, type ISeriesMarkersPluginApi, type LineData, LineSeries, LineStyle, type SeriesMarker, TickMarkType, type Time, type UTCTimestamp, type WhitespaceData,
 } from "lightweight-charts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { atMinute, atShort, atUtcDay, DASH, price as fmtPrice, amount } from "../lib/format";
 import { type OverlayName, useUi } from "../lib/store";
 import type { BarRow, ChartData, StructureEvent } from "../lib/types";
 import { readPalette } from "./canvas";
+import { type TradeBox, TradeZones } from "./zones";
 
 const sec = (ms: number) => Math.floor(ms / 1000) as UTCTimestamp;
-
-interface Zone { from: number; to: number; low: number; high: number; up: boolean }
-
-/** Shaded price zones behind the candles. */
-class Zones implements ISeriesPrimitive {
-  private at: SeriesAttachedParameter | null = null;
-  private zones: Zone[] = [];
-  private fills = ["", ""];
-  attached(p: SeriesAttachedParameter) { this.at = p; }
-  detached() { this.at = null; }
-  update(zones: Zone[], fills: [string, string]) { this.zones = zones; this.fills = fills; this.at?.requestUpdate(); }
-  paneViews(): IPrimitivePaneView[] {
-    const renderer: IPrimitivePaneRenderer = {
-      draw: (target) => target.useMediaCoordinateSpace(({ context: g }) => {
-        const at = this.at;
-        if (!at) return;
-        for (const z of this.zones) {
-          const x0 = at.chart.timeScale().timeToCoordinate(sec(z.from));
-          const x1 = at.chart.timeScale().timeToCoordinate(sec(z.to));
-          const y0 = at.series.priceToCoordinate(z.high);
-          const y1 = at.series.priceToCoordinate(z.low);
-          if (x1 === null || y0 === null || y1 === null) continue;
-          g.fillStyle = this.fills[z.up ? 0 : 1]!;
-          g.fillRect(x0 ?? 0, y0, x1 - (x0 ?? 0), Math.max(1, y1 - y0));
-        }
-      }),
-    };
-    return [{ zOrder: () => "bottom", renderer: () => renderer }];
-  }
-}
 
 const LINES: [OverlayName, string, "ink3" | "ink2" | "info" | "lab", LineStyle][] = [
   ["bands", "upper", "ink2", LineStyle.Solid], ["bands", "middle", "ink3", LineStyle.Dotted], ["bands", "lower", "ink2", LineStyle.Solid],
@@ -65,11 +36,13 @@ const TEXT_GAP = 9;
 /** Words only where they fit. Every mark also appears in the table below the chart. */
 const roomy = (all: StructureEvent[], i: number, step: number) => (all[i + 1]?.confirm_ts ?? Infinity) - all[i]!.confirm_ts > TEXT_GAP * step;
 
-interface Props { data: ChartData; minute?: BarRow; height: number; decimals: number; replay: number | null; levels: { price: number; title: string }[] }
+interface Props { data: ChartData; minute?: BarRow; height: number; decimals: number; replay: number | null; levels: { price: number; title: string }[]; trades: TradeBox[] }
+const FUTURE = 22;
+const SHOWN = 130;
 
-export function PriceChart({ data, height, decimals, replay, levels, minute }: Props) {
+export function PriceChart({ data, height, decimals, replay, levels, trades, minute }: Props) {
   const box = useRef<HTMLDivElement>(null);
-  const chart = useRef<{ api: IChartApi; candles: ISeriesApi<"Candlestick">; lines: ISeriesApi<"Line">[]; marks: ISeriesMarkersPluginApi<Time>; zones: Zones } | null>(null);
+  const chart = useRef<{ api: IChartApi; candles: ISeriesApi<"Candlestick">; lines: ISeriesApi<"Line">[]; volume: ISeriesApi<"Histogram">; marks: ISeriesMarkersPluginApi<Time>; zones: TradeZones } | null>(null);
   const daily = data.timeframe === "1d";
   const theme = useUi((s) => s.theme);
   const overlays = useUi((s) => s.overlays);
@@ -91,15 +64,17 @@ export function PriceChart({ data, height, decimals, replay, levels, minute }: P
     const api = createChart(box.current, {
       autoSize: true,
       crosshair: { mode: CrosshairMode.Normal },
-      timeScale: { timeVisible: true, tickMarkFormatter: (t: Time, type: TickMarkType) => tick(Number(t) * 1000, type, daily), rightOffset: 6, barSpacing: 8 },
+      timeScale: { timeVisible: true, tickMarkFormatter: (t: Time, type: TickMarkType) => tick(Number(t) * 1000, type, daily), rightOffset: FUTURE, barSpacing: 8 },
       localization: { timeFormatter: (t: Time) => stamp(Number(t) * 1000) },
       layout: { fontFamily: '"JetBrains Mono Variable", monospace', fontSize: 11, attributionLogo: true },
     });
     const candles = api.addSeries(CandlestickSeries, { priceFormat: { type: "price", precision: decimals, minMove: 10 ** -decimals } });
     const lines = LINES.map(([, , , style]) => api.addSeries(LineSeries, { lineWidth: 1, lineStyle: style, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }));
-    const zones = new Zones();
+    const volume = api.addSeries(HistogramSeries, { priceScaleId: "volume", priceLineVisible: false, lastValueVisible: false, priceFormat: { type: "volume" } });
+    volume.priceScale().applyOptions({ scaleMargins: { top: 0.86, bottom: 0 } });
+    const zones = new TradeZones();
     candles.attachPrimitive(zones);
-    chart.current = { api, candles, lines, marks: createSeriesMarkers(candles, []), zones };
+    chart.current = { api, candles, lines, volume, marks: createSeriesMarkers(candles, []), zones };
     api.subscribeCrosshairMove((m) => setHover(m.time ? Number(m.time) * 1000 : null));
     return () => {
       chart.current = null;
@@ -126,7 +101,13 @@ export function PriceChart({ data, height, decimals, replay, levels, minute }: P
     return bars.map(([ts, open, high, low, close, , closed]): CandlestickData => ({ time: sec(ts), open, high, low, close, ...(closed ? {} : { color: "transparent", borderColor: p.ink3, wickColor: p.ink3 }) }));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the theme changes what readPalette returns
   }, [bars, theme]);
-  useEffect(() => { chart.current?.candles.setData(candleData); }, [candleData, decimals, daily]);
+  useEffect(() => {
+    chart.current?.candles.setData(candleData);
+    const s = getComputedStyle(document.documentElement);
+    const [up, down] = [s.getPropertyValue("--up-soft"), s.getPropertyValue("--down-soft")];
+    chart.current?.volume.setData(bars.map(([ts, open, , , close, qty]) => ({ time: sec(ts), value: qty, color: close >= open ? up : down })));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- candleData already changes with bars and theme
+  }, [candleData, decimals, daily]);
 
   const first = useRef("");
   useEffect(() => {
@@ -134,7 +115,7 @@ export function PriceChart({ data, height, decimals, replay, levels, minute }: P
     const key = `${data.symbol}${data.timeframe}${decimals}`;
     if (first.current === key || !bars.length) return;
     first.current = key;
-    chart.current?.api.timeScale().setVisibleLogicalRange({ from: Math.max(0, bars.length - 140), to: bars.length + 6 });
+    chart.current?.api.timeScale().setVisibleLogicalRange({ from: Math.max(0, bars.length - SHOWN), to: bars.length + FUTURE });
   }, [data.symbol, data.timeframe, decimals, bars.length]);
 
   const lineTs = data.line_ts;
@@ -170,8 +151,9 @@ export function PriceChart({ data, height, decimals, replay, levels, minute }: P
           .map((e) => ({ from: e.event_ts, to: lastTs, low: e.low!, high: e.high!, up: e.direction === "up" }))
       : [];
     const s = getComputedStyle(document.documentElement);
-    c.zones.update(zones, [s.getPropertyValue("--up-soft"), s.getPropertyValue("--down-soft")]);
-  }, [events, overlays, theme, lastTs, data.step, decimals, daily]);
+    const css = (n: string) => s.getPropertyValue(n);
+    c.zones.update({ times: bars.map((b) => b[0]), ranges: bars.map((b) => [b[3], b[2]]) }, trades, zones, { p, risk: css("--bad-soft"), gain: css("--ok-soft"), up: css("--up-soft"), down: css("--down-soft"), format: (v) => fmtPrice(v, decimals) });
+  }, [events, overlays, theme, lastTs, data.step, decimals, daily, bars, trades]);
 
   const levelKey = JSON.stringify([levels, overlays.value && replay === null ? [data.vwap, data.profile?.poc, data.profile?.value_low, data.profile?.value_high] : []]);
   useEffect(() => {

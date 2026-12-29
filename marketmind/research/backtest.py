@@ -16,6 +16,7 @@ from marketmind.features import structure, volatility
 from marketmind.paper import fills
 from marketmind.research import stats
 from marketmind.strategy.signals import (
+    GRID,
     STRATEGIES,
     Context,
     Params,
@@ -26,7 +27,6 @@ from marketmind.strategy.signals import (
 )
 
 MAX_HOLD = 96
-GRID = tuple(Params(stop, reward) for stop in (1.5, 2.5) for reward in (1.5, 2.0, 3.0))
 FOLDS = 6
 FIRST_TRAIN = 0.4
 MIN_TRAIN_TRADES = 20
@@ -39,6 +39,10 @@ class Result:
     exit_index: int
     r: float
     reason: str
+    side: Side
+    entry: float
+    exit: float
+    stop: float
 
 
 def make_context(bars: Sequence[Bar], timeframe: str) -> Context:
@@ -48,8 +52,14 @@ def make_context(bars: Sequence[Bar], timeframe: str) -> Context:
     return Context(s, v, events, TIMEFRAMES[timeframe])
 
 
-def simulate(ctx: Context, signals: Sequence[Signal], costs: CostModel, max_cost_share: float = 0.25) -> list[Result]:
-    """One trade at a time. Entry at the next candle's open. Results are in R: 1 R is the planned risk."""
+def simulate(
+    ctx: Context, signals: Sequence[Signal], costs: CostModel, max_cost_share: float = 0.25, keep_open: bool = False
+) -> list[Result]:
+    """One trade at a time. Entry at the next candle's open. Results are in R: 1 R is the planned risk.
+
+    A trade still running on the last candle is left out, or with `keep_open` added last, valued at the last close.
+    """
+    atr = ctx.v.atr.tolist()
     o, h, lo, c = (a.tolist() for a in (ctx.s.open, ctx.s.high, ctx.s.low, ctx.s.close))
     half, slip = float(costs.assumed_spread) / 2, float(costs.slippage)
     bps, hold_bps = float(costs.fee_bps), float(costs.holding_bps_per_8h)
@@ -67,22 +77,29 @@ def simulate(ctx: Context, signals: Sequence[Signal], costs: CostModel, max_cost
         round_trip = 2 * half + 2 * slip + (entry + sig.stop) * bps / 10_000
         if round_trip / risk > max_cost_share:
             continue
-        target = entry + sig.reward * risk if is_long else entry - sig.reward * risk
+        target, stop, best, end = None, sig.stop, c[sig.index], len(o)
+        if not sig.trail:
+            target = entry + sig.reward * risk if is_long else entry - sig.reward * risk
+            end = min(i + MAX_HOLD, end)
         exit_: tuple[float, str] | None = None
         j = i
-        last = min(i + MAX_HOLD, len(o)) - 1
-        for j in range(i, last + 1):
-            exit_ = fills.exit_on_range(is_long, sig.stop, target, o[j], h[j], lo[j], half, slip)
+        for j in range(i, end):
+            exit_ = fills.exit_on_range(is_long, stop, target, o[j], h[j], lo[j], half, slip)
             if exit_:
                 break
+            if sig.trail:
+                best = max(best, c[j]) if is_long else min(best, c[j])
+                stop = fills.moved_stop(is_long, stop, best, sig.trail * atr[j])
         if exit_ is None:
-            if j < i + MAX_HOLD - 1:
+            timed_out = not sig.trail and j == i + MAX_HOLD - 1
+            if not timed_out and not keep_open:
                 break
-            exit_ = fills.exit_price(is_long, c[j], half, slip), "TIME"
+            exit_ = fills.exit_price(is_long, c[j], half, slip), "TIME" if timed_out else "OPEN"
         price, reason = exit_
         periods = (j - i + 1) * ctx.timeframe_ms / fills.EIGHT_HOURS
         paid = fills.fee(entry, 1.0, bps) + fills.fee(price, 1.0, bps) + fills.holding_cost(entry, 1.0, hold_bps, periods)
-        out.append(Result(i, j, (fills.gross_pnl(is_long, entry, price, 1.0) - paid) / risk, reason))
+        r = (fills.gross_pnl(is_long, entry, price, 1.0) - paid) / risk
+        out.append(Result(i, j, r, reason, sig.side, entry, price, stop))
         free_from = j + 1
     return out
 
@@ -94,16 +111,16 @@ class WalkForward:
     trial_sharpes: list[float]
 
 
-def walk_forward(ctx: Context, fn: SignalFn, costs: CostModel) -> WalkForward:
+def walk_forward(ctx: Context, fn: SignalFn, costs: CostModel, choices: Sequence[Params] = GRID) -> WalkForward:
     """Pick settings on the past only, then test on the next unseen stretch. Repeat, and keep only unseen results."""
     n = len(ctx.s)
-    runs = {p: simulate(ctx, fn(ctx, p), costs) for p in GRID}
+    runs = {p: simulate(ctx, fn(ctx, p), costs) for p in choices}
     trials = [x for x in (stats.sharpe([t.r for t in r]) for r in runs.values()) if x is not None]
     edges = np.linspace(int(n * FIRST_TRAIN), n, FOLDS + 1).astype(int).tolist()
     unseen: list[Result] = []
     chosen = []
     for start, end in pairwise(edges):
-        best, best_mean = GRID[1], -np.inf
+        best, best_mean = choices[min(1, len(choices) - 1)], -np.inf
         for p, results in runs.items():
             train = [t.r for t in results if t.exit_index < start]
             if len(train) >= MIN_TRAIN_TRADES and float(np.mean(train)) > best_mean:
@@ -111,6 +128,21 @@ def walk_forward(ctx: Context, fn: SignalFn, costs: CostModel) -> WalkForward:
         chosen.append(best)
         unseen += [t for t in runs[best] if start <= t.entry_index < end]
     return WalkForward(unseen, chosen, trials)
+
+
+class Shared:
+    """One market and candle length. Tests that need the same candles, features or yardsticks share them."""
+
+    def __init__(self, bars: Sequence[Bar], timeframe: str) -> None:
+        self.timeframe = timeframe
+        self.ctx = make_context(bars, timeframe)
+        self._done: dict[tuple[SignalFn, CostModel, Sequence[Params]], WalkForward] = {}
+
+    def walk(self, fn: SignalFn, costs: CostModel, choices: Sequence[Params] = GRID) -> WalkForward:
+        key = (fn, costs, choices)
+        if key not in self._done:
+            self._done[key] = walk_forward(self.ctx, fn, costs, choices)
+        return self._done[key]
 
 
 def _curve(results: Sequence[Result], ctx: Context, points: int = 300) -> list[tuple[int, float]]:
@@ -122,15 +154,15 @@ def _curve(results: Sequence[Result], ctx: Context, points: int = 300) -> list[t
     return out[::step] + ([out[-1]] if out and (len(out) - 1) % step else [])
 
 
-def study(bars: Sequence[Bar], timeframe: str, strategy_id: str, costs: CostModel, past_trials: int) -> dict[str, Any]:
+def study(shared: Shared, strategy_id: str, costs: CostModel, past_trials: int) -> dict[str, Any]:
     """The full test for one idea, against its unfiltered version and the yardsticks, on the same unseen data."""
     strategy = STRATEGIES[strategy_id]
-    ctx = make_context(bars, timeframe)
+    ctx, timeframe = shared.ctx, shared.timeframe
     runs = {
-        "idea": walk_forward(ctx, strategy.signals, costs),
-        "without_filter": walk_forward(ctx, strategy.without_filter, costs),
-        "simple_breakout": walk_forward(ctx, channel_breakout, costs),
-        "coin_flip": walk_forward(ctx, random_entries, costs),
+        "idea": shared.walk(strategy.signals, costs, strategy.choices),
+        "without_filter": shared.walk(strategy.without_filter, costs),
+        "simple_breakout": shared.walk(channel_breakout, costs),
+        "coin_flip": shared.walk(random_entries, costs),
     }
     new_trials = [x for w in runs.values() for x in w.trial_sharpes]
     table = {name: stats.summarise([t.r for t in w.unseen]) for name, w in runs.items()}
@@ -138,7 +170,7 @@ def study(bars: Sequence[Bar], timeframe: str, strategy_id: str, costs: CostMode
     chance = stats.deflated_sharpe([t.r for t in runs["idea"].unseen], past_trials + len(new_trials))
     zero = Decimal(0)
     free = CostModel("none", fee_bps=zero, slippage=zero, assumed_spread=zero, holding_bps_per_8h=zero)
-    before_costs = stats.summarise([t.r for t in walk_forward(ctx, strategy.signals, free).unseen])
+    before_costs = stats.summarise([t.r for t in shared.walk(strategy.signals, free, strategy.choices).unseen])
 
     def beats(name: str) -> bool:
         other = table[name].mean_r

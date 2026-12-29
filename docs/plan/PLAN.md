@@ -96,6 +96,14 @@ version, which uses the spread seen between tries, marked strong ideas down when
 - **Left out on purpose:** AI price prediction. 2026 studies found general forecasting models add little or nothing over
   "no change" on returns, so it would look clever and mislead.
 
+## 7c. Version 2.0
+
+- **Trade chart:** live candles with the prices the chosen idea waits for, its stop and target, the open paper trade and past trades.
+- **Trend follow:** a third idea, with a stop that moves behind price. It is the only one that came out ahead in the long check.
+- **Paper trade by itself:** off until switched on. Only ideas ahead in the long check, only paper money, through the same 16 checks.
+- **Claude says connect:** the `connect` tool starts the app if it is closed. Every other tool only reads.
+- **Faster and steadier:** candles kept between starts, research in parallel, a silent connection noticed after 5 seconds.
+
 ## 8. Order of work
 
 1. Core, features, book sync, with tests

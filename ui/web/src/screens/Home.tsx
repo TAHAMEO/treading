@@ -1,39 +1,31 @@
 import { Bell, Calculator as CalcIcon, CalendarCheck, ChevronRight, Trash2 } from "lucide-react";
 import { type SubmitEvent, useState } from "react";
-import { Sparkline } from "../charts/line";
+import { AreaSpark } from "../charts/line";
 import { Chip, Empty, Field, LiveNumber, Panel, Result, Stat, StatusChip } from "../design/components";
 import { useCommand } from "../lib/api";
 import { atShort, money, percent, price, share } from "../lib/format";
 import { useUi } from "../lib/store";
 import type { Forecast, Instrument, Job, Overview } from "../lib/types";
+import { TrendWatch } from "./Plan";
 import { useInstrument } from "./shared";
 
 function Markets({ o }: { o: Overview }) {
-  const { set, go } = useUi();
+  const { set, go, symbol } = useUi();
   const open = (i: Instrument) => { set({ symbol: i.symbol }); go("chart"); };
   return (
-    <Panel title="Markets" help="markets" flush>
-      <div className="table-wrap">
-        <table>
-          <thead><tr><th>Market</th><th className="right">Price</th><th className="right">24 hours</th><th>Last 24 hours</th><th>Status</th><th><span className="sr">Open</span></th></tr></thead>
-          <tbody>
-            {o.instruments.map((i) => {
-              const q = i.channels.find((c) => c.id === "quote")!;
-              return (
-                <tr key={i.symbol} className="click" onClick={() => open(i)}>
-                  <td><strong style={{ fontWeight: 500 }}>{i.name}</strong><div className="tiny faint">{i.note}</div></td>
-                  <td className="right"><LiveNumber value={i.bid ? Number(i.bid) : null} text={price(i.bid, i.decimals)} /></td>
-                  <td className="right"><Result value={i.change_24h} text={percent(i.change_24h)} /></td>
-                  <td><Sparkline values={i.closes} /></td>
-                  <td><div className="row wrap"><StatusChip status={q.status} text={q.text} />{i.simulated && <Chip tone="lab">Made up</Chip>}{!i.market_open && <Chip>Closed</Chip>}</div>{q.status !== "VERIFIED" && <div className="tiny faint" style={{ maxWidth: 260, whiteSpace: "normal", marginTop: 4 }}>{q.text}</div>}</td>
-                  <td><button className="icon-btn" aria-label={`Open the ${i.name} chart`} onClick={(e) => { e.stopPropagation(); open(i); }}><ChevronRight size={16} /></button></td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </Panel>
+    <section aria-label="Markets" className="markets">
+      {o.instruments.map((i) => {
+        const q = i.channels.find((c) => c.id === "quote")!;
+        return (
+          <button key={i.symbol} className="market" aria-label={`Open the ${i.name} chart`} aria-current={i.symbol === symbol || undefined} onClick={() => open(i)}>
+            <span className="row between"><strong>{i.name}</strong><ChevronRight size={16} className="faint" /></span>
+            <span className="row between wrap"><LiveNumber className="big" value={i.bid ? Number(i.bid) : null} text={price(i.bid, i.decimals)} /><Result value={i.change_24h} text={percent(i.change_24h)} /></span>
+            {i.closes.length > 1 ? <AreaSpark values={i.closes} up={(i.change_24h ?? 0) >= 0} /> : <span className="small muted">{q.text}</span>}
+            <span className="row wrap"><StatusChip status={q.status} text={q.text} />{i.simulated && <Chip tone="lab">Made up</Chip>}{!i.market_open && <Chip>Closed</Chip>}</span>
+          </button>
+        );
+      })}
+    </section>
   );
 }
 
@@ -149,8 +141,9 @@ export function HomeScreen({ o }: { o: Overview }) {
   return (
     <div className="page">
       <header><h1>Home</h1></header>
+      <Markets o={o} />
       <div className="cols main-side">
-        <div className="stack"><Markets o={o} /><div className="cols two"><Range i={inst} job={o.job} /><Calculator inst={inst} equity={a.equity} /></div></div>
+        <div className="stack"><TrendWatch o={o} /><div className="cols two"><Range i={inst} job={o.job} /><Calculator inst={inst} equity={a.equity} /></div></div>
         <div className="stack">
           <Panel title={account === "PAPER" ? "Paper account" : "Practice account"} help="paper" actions={<button className="btn sm" onClick={() => go("paper")}>Open</button>}>
             {empty ? <Empty action={<button className="btn solid" onClick={() => go("paper")}>Add starting money</button>}>This account is empty. Give it some pretend money to begin.</Empty> : <>

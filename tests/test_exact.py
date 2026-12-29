@@ -267,7 +267,7 @@ def test_an_opened_trade_keeps_every_detail(desk):
     [t] = desk.open_trades()
     assert t == PaperTrade(
         tid, LedgerName.PAPER, "XAU-PERP", "own", "15m", Side.LONG, D(1502), D("1.502"), D("3000.2"), D(2970), D(3060),
-        size.loss_at_stop, WED, WED, WED + HOUR,
+        size.loss_at_stop, WED, WED, WED + HOUR, 0.0, D("3000.1"), WED,
     )  # fmt: skip
     row = desk.db.execute("SELECT status, reason, evidence FROM trades").fetchone()
     assert (row["status"], row["reason"], json.loads(row["evidence"])) == ("OPEN", "my reason", {"a": 1})
@@ -330,8 +330,12 @@ def test_replaying_missed_candles():
     # A candle still forming is not used, and neither is one from before the trade.
     assert check_bars(LONG, [bar(0, **hit, closed=False)], MINUTE, PERP) is None
     assert check_bars(LONG, [bar(-1, **hit)], MINUTE, PERP) is None
+    # The minute the trade was opened in: a stop counts, a target does not, and a long candle settles nothing.
     opened_mid = replace(LONG, opened_ts=WED + 1, checked_ts=WED + 1)
-    assert check_bars(opened_mid, [bar(0, **hit)], MINUTE, PERP) is None
+    assert check_bars(opened_mid, [bar(0, **hit)], MINUTE, PERP) == (*done, WED + MINUTE)
+    assert check_bars(opened_mid, [bar(0, h=3100.0)], MINUTE, PERP) is None
+    assert check_bars(opened_mid, [bar(0, **hit)], 5 * MINUTE, PERP) == (*done, WED + 5 * MINUTE)
+    assert check_bars(opened_mid, [bar(0, **hit)], 15 * MINUTE, PERP) is None
     # Candles that were already checked are not used again. A part-checked one is.
     seen = replace(LONG, checked_ts=WED + 2 * MINUTE)
     assert check_bars(seen, [bar(1, **hit)], MINUTE, PERP) is None

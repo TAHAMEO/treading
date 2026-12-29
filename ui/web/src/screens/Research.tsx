@@ -4,7 +4,8 @@ import { LineChart, type LineSeries } from "../charts/line";
 import { CheckRow, Empty, Field, Note, Panel, Skeleton } from "../design/components";
 import { useCommand, useResearch, useStudy } from "../lib/api";
 import { atDay, atShort, price, r, share } from "../lib/format";
-import type { Research, RunName, Study, StudyLine } from "../lib/types";
+import type { Research, RunName, Study, StudyLine, Timeframe } from "../lib/types";
+import { LongCheckPanel, TIME_NAMES } from "./Plan";
 import { ResearchChip } from "./Setups";
 
 const ROWS: [RunName, LineSeries["tone"]][] = [["idea", "main"], ["without_filter", "quiet"], ["simple_breakout", "quiet2"], ["coin_flip", "quiet3"]];
@@ -61,7 +62,7 @@ function Scoreboard({ d, open, onPick }: { d: Research; open: number | undefined
     <Panel title="All tests side by side" help="scoreboard" flush>
       <div className="table-wrap"><table className="board">
         <thead><tr><th>Idea</th>{columns.map((c) => <th key={c} className="right">{c}</th>)}</tr></thead>
-        <tbody>{d.strategies.flatMap((s) => TIMES.map((t) => <tr key={s.id + t}><td>{s.name}, {t}</td>{columns.map((c) => {
+        <tbody>{d.strategies.flatMap((s) => TIMES.filter((t) => s.timeframes.includes(t as Timeframe)).map((t) => <tr key={s.id + t}><td>{s.name}, {t}</td>{columns.map((c) => {
           const x = newest.get(`${s.id}|${t}|${c}`);
           return <td key={c} className="right">{x ? <button className="board-cell" aria-pressed={x.id === open} aria-label={`${s.name}, ${t}, ${c}: ${r(x.mean_r)}, ${x.trades} trades. ${VERDICT[x.verdict]?.[0] ?? ""}`} onClick={() => onPick(x.id)}><span className={`num ${x.verdict === "PASSED" ? "pass" : ""}`}>{r(x.mean_r)}</span><span className="tiny faint">{x.trades} trades</span></button> : <span className="faint">–</span>}</td>;
         })}</tr>))}</tbody>
@@ -74,17 +75,19 @@ function Scoreboard({ d, open, onPick }: { d: Research; open: number | undefined
 function Controls({ d }: { d: Research }) {
   const { send, busy } = useCommand();
   const [f, setF] = useState({ symbol: "XAU-PERP", strategy: d.strategies[0]?.id ?? "", timeframe: "1h", costs: "broker" });
+  const times = d.strategies.find((s) => s.id === f.strategy)?.timeframes ?? [];
+  const timeframe = times.includes(f.timeframe as Timeframe) ? f.timeframe : (times[0] ?? "4h");
   const gold = f.symbol === "XAU-PERP";
   const cost_symbol = gold && f.costs === "broker" ? "XAUUSD" : f.symbol;
   const any = d.data.some((x) => x.bars > 0);
   const ready = d.data.find((x) => x.symbol === f.symbol && x.bars > 0);
-  const run = (e: SubmitEvent) => { e.preventDefault(); void send("RUN_STUDY", { symbol: f.symbol, strategy: f.strategy, timeframe: f.timeframe, cost_symbol }); };
+  const run = (e: SubmitEvent) => { e.preventDefault(); void send("RUN_STUDY", { symbol: f.symbol, strategy: f.strategy, timeframe, cost_symbol }); };
   const pick = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   return (
     <Panel title="Test an idea" help="research">
       <form className="stack-2" onSubmit={run}>
         <Field label="Idea"><select value={f.strategy} onChange={pick("strategy")}>{d.strategies.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
-        <Field label="Market"><select value={f.symbol} onChange={pick("symbol")}>{d.data.map((x) => <option key={x.symbol} value={x.symbol}>{x.name}</option>)}</select></Field><Field label="Candles"><select value={f.timeframe} onChange={pick("timeframe")}><option value="15m">15 minutes</option><option value="1h">1 hour</option><option value="4h">4 hours</option></select></Field>
+        <Field label="Market"><select value={f.symbol} onChange={pick("symbol")}>{d.data.map((x) => <option key={x.symbol} value={x.symbol}>{x.name}</option>)}</select></Field><Field label="Candles"><select value={timeframe} onChange={pick("timeframe")}>{times.map((t) => <option key={t} value={t}>{TIME_NAMES[t]}</option>)}</select></Field>
         {gold && <Field label="Whose costs?"><select value={f.costs} onChange={pick("costs")}><option value="broker">A gold broker (estimate)</option><option value="exchange">The futures exchange</option></select></Field>}
         <button className="btn solid" disabled={busy || d.job.running || !ready}><FlaskConical size={16} />{d.job.running ? "Working" : "Run the test"}</button>
         {any && <button type="button" className="btn" disabled={busy || d.job.running} onClick={() => void send("RUN_ALL_STUDIES")}><ListChecks size={16} />Run every test</button>}
@@ -106,8 +109,9 @@ export function ResearchScreen() {
     <div className="page">
       <header><h1>Research</h1></header>
       {(d.job.running || d.job.error) && <div role="status"><Note tone={d.job.error ? "bad" : ""}>{d.job.error || d.job.text}</Note></div>}
+      <LongCheckPanel check={d.long_check} names={d.strategies} />
       <div className="cols main-side">
-        <div className="stack">{d.results.length > 1 && <Scoreboard d={d} open={line?.id} onPick={pick} />}{line ? (s ? <StudyView s={s} name={`${name(s.strategy)}, ${column(s)}`} /> : <Skeleton height={400} />) : <Panel title="No tests yet"><Empty>Does an idea still work once costs are paid? Download the history, then run a test. It takes under a minute.</Empty></Panel>}</div>
+        <div className="stack">{d.results.length > 1 && <Scoreboard d={d} open={line?.id} onPick={pick} />}{line ? (s ? <StudyView s={s} name={`${name(s.strategy)}, ${column(s)}`} /> : <Skeleton height={400} />) : <Panel title="No tests yet"><Empty>Does an idea still work once costs are paid? Download the history, then run a test. It takes a few seconds.</Empty></Panel>}</div>
         <div className="stack">
           <Controls d={d} />
           <Panel title="Price history" help="data" flush><ul className="list">{d.data.map((x) => <li key={x.symbol} className="row"><div className="grow"><div>{x.name}</div><div className="tiny faint">{x.bars ? `${x.bars.toLocaleString("en-US")} candles, ${atDay(x.first_ts)} to ${atDay(x.last_ts)}` : "Not downloaded"}</div></div><button className="btn sm" disabled={busy || d.job.running} onClick={() => void send("DOWNLOAD_HISTORY", { symbol: x.symbol })}><DownloadCloud size={14} />{x.bars ? "Update" : "Download"}</button></li>)}</ul></Panel>

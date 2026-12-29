@@ -32,7 +32,7 @@ class GateInput:
     book_ok: bool
     side: Side
     stop: Decimal
-    target: Decimal
+    target: Decimal | None
     expires_ts: int
     equity: Decimal
     day_start_equity: Decimal
@@ -147,9 +147,15 @@ def _expiry(g: GateInput) -> Outcome:
 
 def _levels(g: GateInput) -> Outcome:
     entry = expected_entry(_need_quote(g), g.side, g.inst)
-    ok = g.stop < entry < g.target if g.side is Side.LONG else g.target < entry < g.stop
-    if not ok or not (g.stop.is_finite() and g.target.is_finite()) or g.stop <= 0 or g.target <= 0:
+    levels = [g.stop] if g.target is None else [g.stop, g.target]
+    if not all(x.is_finite() and x > 0 for x in levels):
+        return False, "The stop or the target is not a real price."
+    ahead = levels[1:] if g.side is Side.LONG else levels[:1]
+    behind = levels[:1] if g.side is Side.LONG else levels[1:]
+    if not (all(x < entry for x in behind) and all(x > entry for x in ahead)):
         return False, "Price has already passed the stop or the target."
+    if g.target is None:
+        return True, "The stop is on the right side of the price. It moves along with the trade, so there is no target."
     return True, "The stop and target are on the right sides of the price."
 
 

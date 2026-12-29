@@ -87,6 +87,10 @@ def create_app(engine: Engine) -> FastAPI:
     async def chart(symbol: SymbolParam, timeframe: Timeframe) -> dict[str, Any]:
         return views.chart(engine, symbol, timeframe)
 
+    @app.get("/api/plan/{symbol}/{timeframe}")
+    async def plan(symbol: SymbolParam, timeframe: Timeframe) -> dict[str, Any]:
+        return views.plan(engine, symbol, timeframe)
+
     @app.get("/api/flow/{symbol}/{timeframe}")
     async def flow(symbol: SymbolParam, timeframe: Literal["1m", "5m", "15m"]) -> dict[str, Any]:
         return views.flow(engine, symbol, timeframe)

@@ -64,7 +64,7 @@ try {
         Expand-Zip $zip $app
         Remove-Item $zip
         Step 'Step 3 of 3: installing Python and the parts MarketMind uses (a few minutes, first time only)'
-        & $uv sync --frozen --no-dev --no-progress --project $app
+        & $uv sync --frozen --no-dev --compile-bytecode --no-progress --project $app
         if ($LASTEXITCODE -ne 0) { throw 'The installation did not finish. Check your internet connection and start this file again.' }
         Copy-Item -Force $bat (Join-Path $home_ 'MarketMind.bat')
         try {

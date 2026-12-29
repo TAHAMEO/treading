@@ -19,6 +19,7 @@ class Settings(BaseModel):
     news_block_minutes: int = Field(default=30, ge=5, le=240)
     kill_switch: bool = False
     crypto_paper_trading: bool = False
+    auto_paper: bool = False
     record_market_data: bool = False
     news_checked_day: str = Field(default="", pattern=r"^(\d{4}-\d{2}-\d{2})?$")
     mt5_enabled: bool = False

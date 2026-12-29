@@ -5,6 +5,7 @@ Gold market research and paper trading on your own computer. Free, local, and un
 - **Windows:** download `MarketMind.bat` and double-click it. It installs what it needs for your user only, then opens.
 - **Linux or macOS:** `uv run marketmind`
 - **Guide (Hindi):** [docs/USER_GUIDE.md](docs/USER_GUIDE.md)
+- **Claude:** say "connect" in Claude Desktop once the connection is set up in Settings; it opens the app if it is closed, and can only read
 - **Test report:** [docs/REPORT_EN.md](docs/REPORT_EN.md) (the first report, in Hindi, is [docs/REPORT.md](docs/REPORT.md))
 
 ## For developers

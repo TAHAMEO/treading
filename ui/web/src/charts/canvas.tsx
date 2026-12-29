@@ -1,12 +1,12 @@
 import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { useUi } from "../lib/store";
 
-export interface Palette { up: string; down: string; ink: string; ink2: string; ink3: string; line: string; surface: string; raised: string; lab: string; info: string; heat: string }
+export interface Palette { up: string; down: string; ink: string; ink2: string; ink3: string; line: string; surface: string; raised: string; lab: string; info: string; heat: string; ok: string; bad: string }
 
 export function readPalette(): Palette {
   const s = getComputedStyle(document.documentElement);
   const v = (n: string) => s.getPropertyValue(n).trim();
-  return { up: v("--up"), down: v("--down"), ink: v("--ink"), ink2: v("--ink-2"), ink3: v("--ink-3"), line: v("--line"), surface: v("--surface"), raised: v("--raised"), lab: v("--lab"), info: v("--info"), heat: v("--heat") };
+  return { up: v("--up"), down: v("--down"), ink: v("--ink"), ink2: v("--ink-2"), ink3: v("--ink-3"), line: v("--line"), surface: v("--surface"), raised: v("--raised"), lab: v("--lab"), info: v("--info"), heat: v("--heat"), ok: v("--ok"), bad: v("--bad") };
 }
 
 export type Draw = (g: CanvasRenderingContext2D, w: number, h: number, p: Palette) => void;

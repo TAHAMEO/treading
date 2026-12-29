@@ -58,6 +58,46 @@ test("first visit: guide, practice money, own trade, close, journal", async ({ p
   expect(problems).toEqual([]);
 });
 
+test("trade plan: zones, ideas, own paper trades by themselves", async ({ page }) => {
+  const problems = await open(page, "chart");
+  const plan = page.getByRole("region", { name: "Trade plan" });
+  await expect(plan.getByText("This idea trades candles of 4 hours.")).toBeVisible();
+  await plan.getByRole("button", { name: "Show 4 hours candles" }).click();
+  await expect(plan.getByText("In the long check, 13 markets")).toBeVisible();
+  await expect(plan.getByText("36% won")).toBeVisible();
+  await expect(page.getByTestId("price-chart")).toBeVisible();
+  for (const name of ["Squeeze breakout", "Sweep and return", "Trend follow"]) {
+    await plan.getByRole("button", { name }).click();
+    await expect(plan.getByRole("button", { name })).toHaveAttribute("aria-pressed", "true");
+    await expect(plan.getByText("On the candles of this chart")).toBeVisible();
+  }
+  await page.getByRole("button", { name: "Lines and marks" }).click();
+  await expect(page.getByRole("button", { name: "Trade zones" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const auto = page.getByRole("switch", { name: "Paper trade by itself" });
+  await expect(auto).toHaveAttribute("aria-checked", "false");
+  await auto.click();
+  await expect(auto).toHaveAttribute("aria-checked", "true");
+  await auto.click();
+  await expect(auto).toHaveAttribute("aria-checked", "false");
+  expect(problems).toEqual([]);
+});
+
+test("the colour choice is kept and the long check follows the chosen idea", async ({ page }) => {
+  await open(page, "settings");
+  await page.getByRole("button", { name: "Look" }).click();
+  await page.getByRole("button", { name: "Teal" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-accent", "teal");
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-accent", "teal");
+  await page.getByRole("button", { name: "Research", exact: true }).click();
+  const check = page.getByRole("region", { name: /The long check/ });
+  await expect(check.getByRole("img", { name: /by year/ })).toBeVisible();
+  await expect(check.getByRole("heading", { name: /Trend follow, 4h, by market/ })).toBeVisible();
+  await check.getByRole("button", { name: "Sweep and return, 1h" }).click();
+  await expect(check.getByRole("heading", { name: /Sweep and return/ }).first()).toBeVisible();
+});
+
 test("replay hides the future and always says so", async ({ page }) => {
   await open(page, "chart");
   await page.getByRole("button", { name: "Replay", exact: true }).click();
@@ -137,7 +177,7 @@ for (const theme of ["dark", "light"]) {
   test(`test results and today's range in ${theme}`, async ({ page }) => {
     await withResults(page);
     const problems = await open(page, "research", { theme, symbol: "XAU-PERP" });
-    const board = page.locator(".board");
+    const board = page.getByRole("region", { name: "All tests side by side" }).locator(".board");
     await expect(board.getByRole("columnheader")).toHaveText(["Idea", "Gold, broker costs", "Gold", "Bitcoin"]);
     await expect(page.getByText("1 of 3 passed.")).toBeVisible();
     await expect(board).not.toContainText("0.99");

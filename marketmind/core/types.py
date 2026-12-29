@@ -98,8 +98,9 @@ class Setup:
     expires_ts: int
     entry: float
     stop: float
-    target: float
+    target: float | None
     reason: str
+    trail: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)

@@ -112,7 +112,7 @@ function Launch() {
     <AnimatePresence>
       {show && (
         <motion.div className="launch" exit={{ opacity: 0 }} transition={time.quick} aria-hidden="true">
-          <svg width="120" height="72" viewBox="0 0 32 20" fill="none"><motion.path d="M3 15l6-10 6 7 5-9 9 13" stroke="var(--ink)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} transition={time.standard} /></svg>
+          <svg width="120" height="72" viewBox="0 0 32 20" fill="none"><motion.path d="M3 15l6-10 6 7 5-9 9 13" stroke="var(--accent)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} transition={time.standard} /></svg>
         </motion.div>
       )}
     </AnimatePresence>
@@ -129,8 +129,9 @@ export function App() {
   useEffect(() => {
     const root = document.documentElement;
     root.dataset.theme = ui.theme;
+    root.dataset.accent = ui.accent;
     root.dataset.motion = ui.motion ? "on" : "off";
-  }, [ui.theme, ui.motion]);
+  }, [ui.theme, ui.motion, ui.accent]);
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {

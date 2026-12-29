@@ -21,6 +21,7 @@ from marketmind.core.instruments import INSTRUMENTS
 from marketmind.core.logs import RECENT, redact
 from marketmind.core.types import TIMEFRAMES, Side
 from marketmind.data import cftc, history
+from marketmind.engine import plan as plans
 from marketmind.engine.app import Engine
 from marketmind.engine.market import CHANNEL_NAMES
 from marketmind.evidence.readings import combine
@@ -125,6 +126,15 @@ def chart(e: Engine, symbol: str, timeframe: str) -> dict[str, Any]:
     return page(out)
 
 
+def plan(e: Engine, symbol: str, timeframe: str) -> dict[str, Any]:
+    """Everything the trade chart draws besides the candles."""
+    verdicts = _latest_verdicts(e)
+    ideas = [
+        {**p, "research": verdicts.get(f"{symbol}|{p['id']}|{timeframe}", "NOT_TESTED")} for p in e.plans(symbol, timeframe)
+    ]
+    return page({"symbol": symbol, "timeframe": timeframe, "ideas": ideas})
+
+
 def live(e: Engine, symbol: str, since_trade: int) -> dict[str, Any]:
     now = now_ms()
     state = e.states[symbol]
@@ -224,10 +234,14 @@ def setups(e: Engine) -> dict[str, Any]:
                 "checks": [asdict(c) for c in g.checks], "live_entry": g.entry,
                 "size": asdict(g.size) if g.size and g.size.ok else None,
                 "research": verdicts.get(f"{s.symbol}|{s.strategy}|{s.timeframe}", "NOT_TESTED"),
+                "long_check": plans.long_check()["ideas"].get(f"{s.strategy}|{s.timeframe}"), "taken": e.taken(s),
                 "groups": combine(readings), "readings": [asdict(r) for r in readings],
             }
         )  # fmt: skip
-    ideas = [{"id": s.id, "name": s.name, "idea": s.idea, "filter": s.filter_name} for s in STRATEGIES.values()]
+    ideas = [
+        {"id": s.id, "name": s.name, "idea": s.idea, "filter": s.filter_name, "timeframes": s.timeframes}
+        for s in STRATEGIES.values()
+    ]
     return page({"setups": out, "strategies": ideas})
 
 
@@ -315,9 +329,13 @@ def research(e: Engine) -> dict[str, Any]:
             data.append({"symbol": symbol, "name": state.inst.name, "bars": bars, "first_ts": first, "last_ts": last})
     ids = [r[0] for r in e.db.execute("SELECT id FROM research ORDER BY id DESC LIMIT 60")]
     results = [_study_line(e, i) for i in ids]
-    ideas = [{"id": s.id, "name": s.name, "idea": s.idea, "filter": s.filter_name} for s in STRATEGIES.values()]
+    ideas = [
+        {"id": s.id, "name": s.name, "idea": s.idea, "filter": s.filter_name, "timeframes": s.timeframes}
+        for s in STRATEGIES.values()
+    ]
     trials = e.tries()
-    return page({"data": data, "results": results, "strategies": ideas, "trials": trials, "job": e.job})
+    check = plans.long_check()
+    return page({"data": data, "results": results, "strategies": ideas, "trials": trials, "job": e.job, "long_check": check})
 
 
 def _study_line(e: Engine, study_id: int) -> dict[str, Any]:

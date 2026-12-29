@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
-import type { ChartData, Diagnostics, Evidence, Flow, HeatRow, LargeTraders, Live, Overview, Paper, Records, Research, Setups, Study, Timeframe, TradeRow } from "./types";
+import type { ChartData, Diagnostics, Evidence, Flow, HeatRow, LargeTraders, Live, Overview, Paper, Plan, Records, Research, Setups, Study, Timeframe, TradeRow } from "./types";
 import { useUi } from "./store";
 
 async function get<T>(path: string): Promise<T> {
@@ -30,6 +30,7 @@ function useExact<T extends { symbol?: string }>(path: string, every: number, ma
 }
 export const useChart = (s: string, t: Timeframe) => useExact<ChartData>(`chart/${s}/${t}`, 2000, (d) => d.symbol === s && d.timeframe === t);
 export const useEvidence = (s: string, t: Timeframe) => useExact<Evidence>(`evidence/${s}/${t}`, 2000, (d) => d.symbol === s && d.timeframe === t);
+export const usePlan = (s: string, t: Timeframe) => useExact<Plan>(`plan/${s}/${t}`, 3000, (d) => d.symbol === s && d.timeframe === t);
 export function useFlow(s: string, t: "1m" | "5m" | "15m") {
   return useQuery({ queryKey: ["flow", s, t], queryFn: () => get<Flow>(`flow/${s}/${t}`), refetchInterval: 1500 });
 }

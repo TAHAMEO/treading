@@ -1,6 +1,7 @@
 """The parts that run by themselves: sockets, loops, research jobs, the start-up command, and random API input."""
 
 import asyncio
+import importlib
 import json
 import sys
 from dataclasses import replace
@@ -106,8 +107,7 @@ async def test_research_job_from_history_to_saved_result(tmp_path):
     assert c.run("job-empty1", "RUN_STUDY", run)["ok"]
     await finish()
     assert e.job["error"], "without history it explains itself"
-    rows = [("XAU-PERP", b.ts, b.open, b.high, b.low, b.close, b.volume) for b in random_bars(12_000, 3)]
-    e.market_db.executemany("INSERT INTO history VALUES (?,?,?,?,?,?,?)", rows)
+    history.store(e.market_db, "XAU-PERP", random_bars(12_000, 3))
     for n in (1, 2):
         assert c.run(f"job-real-{n}", "RUN_STUDY", run)["ok"]
         while e.job["running"]:
@@ -135,18 +135,21 @@ async def test_every_test_runs_once_and_is_not_repeated(tmp_path, monkeypatch):
     history.store(e.market_db, "ETH-PERP", random_bars(8_000, 4))
     assert (await finish("all-first"))["error"] == ""
     count = "SELECT COUNT(*), COUNT(DISTINCT symbol || cost_profile || strategy || timeframe) FROM research"
-    # 2 ideas and 3 candle lengths, on gold with two kinds of costs and on Ether.
-    assert tuple(e.db.execute(count).fetchone()) == (18, 18)
+    # 2 ideas on 3 candle lengths and one on 4 hours only: on gold with two kinds of costs, and on Ether.
+    assert tuple(e.db.execute(count).fetchone()) == (21, 21)
     e.db.execute("DELETE FROM research WHERE id = 5")
     assert (await finish("all-again"))["error"] == ""
-    assert tuple(e.db.execute(count).fetchone()) == (18, 18), "only the missing one was run"
+    assert tuple(e.db.execute(count).fetchone()) == (21, 21), "only the missing one was run"
     history.store(e.market_db, "ETH-PERP", random_bars(8_001, 4)[-1:])
     await finish("all-newer")
-    assert e.db.execute(count).fetchone()[0] == 24, "new candles mean new tests, for that market only"
+    assert e.db.execute(count).fetchone()[0] == 28, "new candles mean new tests, for that market only"
     newest = json.loads(e.db.execute("SELECT body FROM research ORDER BY id DESC").fetchone()[0])
     versions = {r[0].split("|", 1)[1] for r in e.db.execute("SELECT key FROM trials")}
     stored = e.db.execute("SELECT COUNT(*) FROM trials").fetchone()[0]
-    assert newest["trials"] == len(versions) == e.tries() < stored, "the same version on newer data is not a new try"
+    assert len(versions) == e.tries() < stored, "the same version on newer data is not a new try"
+    # The bar also counts versions with too few trades to be scored: 2 ideas of 6 settings, one of 1, 18 yardsticks each.
+    planned = 3 * (3 * 24 + 3 * 24 + 19)
+    assert planned - 24 < newest["trials"] <= planned and len(versions) <= planned
     await e.stop()
 
 
@@ -218,18 +221,19 @@ async def test_candle_loop_survives_refusals_and_keeps_going(monkeypatch):
             calls.append((name, count))
             if len(calls) == 1:
                 raise okx.OkxError("Too many requests")
+            assert count == (300 if len(calls) <= 6 else 900), "a short first look, then the older part"
             return bars_until(okx.now_ms(), TIMEFRAMES[name])
 
     feed = okx.OkxFeed(state, Rest())
 
     async def stop_after(_):
-        if len(calls) > 5:
-            raise asyncio.CancelledError
+        assert set(state.bars) == set(TIMEFRAMES), "the refused one was asked again"
+        raise asyncio.CancelledError
 
     monkeypatch.setattr(okx.asyncio, "sleep", stop_after)
     with pytest.raises(asyncio.CancelledError):
         await feed._bars_loop()
-    assert set(state.bars) == set(TIMEFRAMES) - {"1m"}
+    assert [name for name, _ in calls].count("1m") == 2
 
 
 async def test_mt5_loop_connects_reads_and_reports_a_lost_terminal(monkeypatch):
@@ -264,6 +268,18 @@ async def test_mt5_without_the_program_explains_itself(monkeypatch):
     monkeypatch.setitem(sys.modules, "MetaTrader5", None)
     with pytest.raises(mt5_readonly.Mt5Error, match="Windows"):
         mt5_readonly.Mt5Feed(state, 1, "S", "XAUUSD").connect()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the MetaTrader5 package exists only for Windows")
+def test_the_real_mt5_package_has_everything_the_app_uses():
+    real = importlib.import_module("MetaTrader5")
+    used = mt5_readonly._Terminal
+    names = [*used.__annotations__, *(n for n in vars(used) if not n.startswith("_"))]
+    assert len(names) == 14 and [n for n in names if not hasattr(real, n)] == []
+    codes = {t: getattr(real, n) for t, n in zip(TIMEFRAMES, used.__annotations__, strict=True)}
+    assert codes == {"1m": 1, "5m": 5, "15m": 15, "1h": 16385, "4h": 16388, "1d": 16408}
+    # No terminal is installed here, so every question must come back empty and never as an invented number.
+    assert real.account_info() is None and real.symbol_info_tick("XAUUSD") is None and real.last_error()[0] != 1
 
 
 async def test_engine_starts_and_stops_cleanly(tmp_path):

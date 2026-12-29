@@ -96,6 +96,35 @@ The good result did not repeat. The token is not the broker's XAUUSD, but a real
 | Sizing by volatility often fails out of sample | [Cederburg and others](https://econpapers.repec.org/RePEc:eee:jfinec:v:138:y:2020:i:1:p:95-117) | Fixed risk per trade, no volatility-timing claim |
 | MCP Python SDK 2 renamed `FastMCP` to `MCPServer` | [SDK notes](https://py.sdk.modelcontextprotocol.io/whats-new/) | Built on SDK 2 |
 
+## 4c. The long check: 13 markets, three ideas (29 December 2026)
+
+The rules, dates and pass marks were written down before the results were seen. Rules were searched on Bitcoin, Ether and a gold
+token in earlier years (14 rules, 22 looks). Two went on to later years and to ten more coins that were not used in the search.
+The numbers below come from the app's own code: `python scripts/long_check.py <folder of price files>` writes
+`marketmind/research/long_check.json`, which the app shows. All results are after costs. R is the amount risked on one trade.
+
+| Idea | Trades | Won | Average | Likely range |
+|---|---|---|---|---|
+| **Trend follow, 4h** (20-day range, stop 3 ATR behind the best close, no target) | 2,179 | 36% | **+0.152 R** | +0.018 to +0.310 |
+| Squeeze breakout, 1h | 8,690 | 31% | -0.058 R | -0.110 to -0.004 |
+| Squeeze breakout, 4h | 2,811 | 33% | -0.018 R | -0.110 to +0.080 |
+| Sweep and return, 1h | 12,324 | 28% | -0.104 R | -0.141 to -0.065 |
+| Sweep and return, 4h | 3,349 | 29% | -0.061 R | -0.138 to +0.018 |
+
+Trend follow by group: gold token +0.154 R over 84 trades (-0.130 to +0.492), Bitcoin and Ether +0.301 R over 216
+(-0.025 to +0.713), ten other coins +0.135 R over 1,879 (-0.002 to +0.300). No group is proven alone; only all of them together are above zero.
+
+Limits, which matter as much as the result:
+
+- It lost 64% of its trades, with up to 16 losses in a row. About half of the profit came from the best 5% of trades.
+- 2022 was a losing year. One year is far too short to judge the rule.
+- Coins move together, so 2,179 trades hold much less evidence than the number suggests. The range groups trades by month for this reason.
+- The ten coins were chosen by age on the exchange. Coins that disappeared are still under-represented.
+- Costs for the ten coins are an estimate. A first run used a wrong fixed cost for cheap coins; that was corrected after its result was seen, without changing rules or dates.
+- The gold token is not the broker's XAUUSD.
+
+A high win rate is not the goal by itself: a pullback rule in the same search won 61% to 63% of its trades and still lost money.
+
 ## 5. Sources for the data lessons
 
 [OKX checksum notice (mirror)](https://okx-api.aperture.finance/id/help/okx-order-book-channels-checksum-field-deprecation) ·

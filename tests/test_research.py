@@ -138,10 +138,14 @@ def test_too_little_past_uses_the_middle_setting():
 
 
 # --- the verdict -------------------------------------------------------------------------------------------
+def done(i, r):
+    return backtest.Result(i, i + 1, r, "TIME", Side.LONG, 100.0, 101.0, 99.0)
+
+
 def results(mean, n, seed=1):
     x = np.random.default_rng(seed).normal(0, 1, n)
     x = mean + (x - x.mean()) / x.std()
-    return [backtest.Result(400 + i, 401 + i, float(v), "TIME") for i, v in enumerate(x)]
+    return [done(400 + i, float(v)) for i, v in enumerate(x)]
 
 
 @pytest.mark.parametrize(
@@ -165,14 +169,14 @@ def test_every_part_of_the_verdict(monkeypatch, idea, plain, simple, past, verdi
         signals.random_entries: results(-0.1, 220),
     }  # fmt: skip
 
-    def fake(ctx, fn, costs):
+    def fake(ctx, fn, costs, choices=signals.GRID):
         found = answers[fn] if costs is paid else results(0.9, 130)
         assert costs is paid or [costs.fee_bps, costs.slippage, costs.assumed_spread, costs.holding_bps_per_8h] == [0] * 4
         return backtest.WalkForward(found, [Params(2.5, 3.0)], [0.1, 0.2])
 
     monkeypatch.setattr(backtest, "walk_forward", fake)
     bars = random_bars(1000, 2)
-    r = backtest.study(bars, "15m", s.id, paid, past)
+    r = backtest.study(backtest.Shared(bars, "15m"), s.id, paid, past)
     assert r["verdict"] == verdict and {t["id"] for t in r["tests"] if not t["passed"]} == failed
     assert [t["id"] for t in r["tests"]] == ["enough", "above_zero", "simple", "filter", "luck"]
     assert all(t["text"][0].isupper() for t in r["tests"]) and s.filter_name in r["tests"][3]["text"]
@@ -189,9 +193,9 @@ def test_every_part_of_the_verdict(monkeypatch, idea, plain, simple, past, verdi
 
 def test_curve_is_thinned_but_keeps_its_last_point():
     ctx = context(*[(100, 101, 99, 100)] * 1000)
-    full = [backtest.Result(i, i + 1, 0.5, "TIME") for i in range(299)]
+    full = [done(i, 0.5) for i in range(299)]
     assert backtest._curve(full, ctx) == [((i + 1) * H4, (i + 1) * 0.5) for i in range(299)]
-    long = [backtest.Result(i, i + 1, 0.5, "TIME") for i in range(900)]
+    long = [done(i, 0.5) for i in range(900)]
     thin = backtest._curve(long, ctx)
     assert thin[:2] == [(H4, 0.5), (4 * H4, 2.0)] and thin[-1] == (900 * H4, 450.0) and len(thin) == 301
     assert backtest._curve([], ctx) == []

@@ -42,11 +42,11 @@ def open_window(url: str) -> None:
 
 
 def _open_when_ready(url: str) -> None:
-    for _ in range(120):
+    for _ in range(600):
         if already_running(url):
             open_window(url)
             return
-        time.sleep(0.5)
+        time.sleep(0.1)
 
 
 def main() -> None:

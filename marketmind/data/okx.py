@@ -19,6 +19,11 @@ REST = "https://www.okx.com"
 SOCKET = "wss://ws.okx.com:443/ws/v5/public"
 BAR_NAMES = {"1m": "1m", "5m": "5m", "15m": "15m", "1h": "1H", "4h": "4H", "1d": "1Dutc"}
 
+QUIET_SECONDS = 3
+"""These markets change many times a second, so three silent seconds already deserve a question, answered in three more."""
+MAX_WAIT = 3.0
+FIRST_BARS = 300
+ALL_BARS = 900
 FILL_EVERY_MS = 700
 FILL_TRIES = 6
 
@@ -90,6 +95,7 @@ class OkxFeed:
         self.contract = float(state.inst.contract_size)
         self.waiting: list[tuple[int, Trade]] = []
         self.fill_tries, self.fill_due = 0, 0
+        self.filled: set[str] = set()
 
     async def run(self) -> None:
         await asyncio.gather(self._socket_loop(), self._bars_loop(), self._slow_loop())
@@ -108,11 +114,11 @@ class OkxFeed:
                 reason = f"Cannot reach OKX ({type(error).__name__}). Trying again."
                 log.warning("okx socket %s: %s: %s", self.venue, type(error).__name__, error)
             self.state.lost_connection(reason)
-            delay = 1.0 if now_ms() - started > 60_000 else min(delay * 2, 30)
+            delay = 1.0 if now_ms() - started > 60_000 else min(delay * 1.5, MAX_WAIT)
             await asyncio.sleep(delay)
 
     async def _socket_once(self) -> None:
-        async with websockets.connect(SOCKET, open_timeout=15, max_size=2**23) as ws:
+        async with websockets.connect(SOCKET, open_timeout=8, close_timeout=1, max_size=2**23) as ws:
             channels = [{"channel": c, "instId": self.venue} for c in ("books", "trades")]
             self.waiting, self.fill_tries, self.fill_due = [], 0, 0
             await ws.send(json.dumps({"op": "subscribe", "args": channels}))
@@ -121,10 +127,15 @@ class OkxFeed:
             self.state.message = "Connected."
             while True:
                 try:
-                    raw = await asyncio.wait_for(ws.recv(), 20)
+                    raw = await asyncio.wait_for(ws.recv(), QUIET_SECONDS)
                 except TimeoutError:
                     await ws.send("ping")
-                    raw = await asyncio.wait_for(ws.recv(), 10)
+                    try:
+                        raw = await asyncio.wait_for(ws.recv(), QUIET_SECONDS)
+                    except TimeoutError:
+                        # Said before the goodbye below, which a dead line would hold up.
+                        self.state.lost_connection("OKX went silent. Trying again.")
+                        raise
                 if raw != "pong" and not self.handle(json.loads(raw)):
                     log.info("okx %s: book needs a new snapshot", self.venue)
                     return
@@ -192,13 +203,15 @@ class OkxFeed:
     # --- candles and slower data -------------------------------------------------------------------
     async def _bars_loop(self) -> None:
         due = dict.fromkeys(TIMEFRAMES, 0)
+        # All charts are ready after one round trip. Their older part follows.
+        await asyncio.gather(*(self._first_bars(name) for name in TIMEFRAMES))
         while True:
             now = now_ms()
             for name, step in TIMEFRAMES.items():
                 if now < due[name]:
                     continue
                 try:
-                    count = 900 if not self.state.bars.get(name) else self._missing(name, now)
+                    count = self._missing(name, now)
                     self.state.merge_bars(name, await self.rest.bars(self.venue, name, count), now)
                     due[name] = min(now + 30_000, now - now % step + step + 1500)
                 except (httpx.HTTPError, OkxError, ValueError, KeyError, IndexError) as error:
@@ -208,8 +221,19 @@ class OkxFeed:
 
     def _missing(self, timeframe: str, now: int) -> int:
         closed = self.state.closed_bars(timeframe)
-        behind = (now - closed[-1].ts) // TIMEFRAMES[timeframe] if closed else 900
-        return max(3, min(int(behind) + 2, 900))
+        if len(closed) < ALL_BARS - 10 and timeframe not in self.filled:
+            self.filled.add(timeframe)
+            return ALL_BARS
+        behind = (now - closed[-1].ts) // TIMEFRAMES[timeframe] if closed else ALL_BARS
+        return max(3, min(int(behind) + 2, ALL_BARS))
+
+    async def _first_bars(self, timeframe: str) -> None:
+        try:
+            now = now_ms()
+            count = FIRST_BARS if not self.state.bars.get(timeframe) else self._missing(timeframe, now)
+            self.state.merge_bars(timeframe, await self.rest.bars(self.venue, timeframe, count), now)
+        except (httpx.HTTPError, OkxError, ValueError, KeyError, IndexError) as error:
+            log.warning("okx candles %s %s: %s", self.venue, timeframe, error)
 
     async def _slow_loop(self) -> None:
         while True:

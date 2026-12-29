@@ -8,5 +8,6 @@
 - [x] One-file Windows start, tried on a clean Windows
 - [x] Check rounds, recorded in `docs/REPORT.md`
 - [x] Report, guide, screenshots
+- [x] Version 2.0: trade chart, trend idea, long check, automatic paper trades, Claude can start the app
 
 Waiting for the owner: decisions D22 and D23, a first connection to a real MT5 account, and the missing master prompt.

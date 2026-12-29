@@ -4,7 +4,7 @@ import { type SubmitEvent, useState } from "react";
 import { CheckRow, Chip, Field, Note, Panel, Segmented, Setting, Skeleton, Stat, Switch } from "../design/components";
 import { post, useCommand, useDiagnostics } from "../lib/api";
 import { ago, atClock, atShort } from "../lib/format";
-import { useUi } from "../lib/store";
+import { ACCENTS, useUi } from "../lib/store";
 import type { Overview, Settings } from "../lib/types";
 import { NewsPanel } from "./Home";
 
@@ -80,14 +80,15 @@ export function SettingsScreen({ o }: { o: Overview }) {
   const ui = useUi();
   const { send, busy } = useCommand();
   const [tab, setTab] = useState<"limits" | "connections" | "look" | "health">(ui.symbol === "XAUUSD" ? "connections" : "limits");
-  const toggle = (k: "crypto_paper_trading" | "record_market_data") => <Switch on={o.settings[k]} disabled={busy} label={k === "crypto_paper_trading" ? "Crypto paper trading" : "Record market data"} onChange={(v) => void send("UPDATE_SETTINGS", { changes: { [k]: v } })} />;
+  const names = { crypto_paper_trading: "Crypto paper trading", record_market_data: "Record market data", auto_paper: "Paper trade by itself" };
+  const toggle = (k: keyof typeof names) => <Switch on={o.settings[k]} disabled={busy} label={names[k]} onChange={(v) => void send("UPDATE_SETTINGS", { changes: { [k]: v } })} />;
   const mt5 = o.instruments.find((i) => i.symbol === "XAUUSD");
   return (
     <div className="page" style={{ maxWidth: 1060 }}>
       <header><h1>Settings</h1><Segmented label="Section" value={tab} onChange={setTab} options={[["limits", "Limits"], ["connections", "Connections"], ["look", "Look"], ["health", "Health"]] as const} /></header>
-      {tab === "limits" && <><Limits s={o.settings} /><Panel title="Choices"><Setting title="Crypto paper trading" control={toggle("crypto_paper_trading")}>Off: Bitcoin and Ether can be watched but not paper traded. This was left for you to decide.</Setting><Setting title="Record market data" control={toggle("record_market_data")}>Saves order-book and trade data to this computer for later research. It can use a few hundred MB a day.</Setting></Panel><NewsPanel o={o} /></>}
+      {tab === "limits" && <><Limits s={o.settings} /><Panel title="Choices"><Setting title="Crypto paper trading" control={toggle("crypto_paper_trading")}>Lets you paper trade Bitcoin and Ether too. While it is off they can only be watched.</Setting><Setting title="Paper trade by itself" control={toggle("auto_paper")}>Takes every allowed setup of ideas that came out ahead in the long check (now only Trend follow), one trade per market. Paper money only. For Bitcoin and Ether, crypto paper trading must be on too.</Setting><Setting title="Record market data" control={toggle("record_market_data")}>Saves order-book and trade data to this computer for later research. It can use a few hundred MB a day.</Setting></Panel><NewsPanel o={o} /></>}
       {tab === "connections" && <><Claude /><Mt5 key={String(o.settings.mt5_login)} s={o.settings} text={mt5?.message || mt5?.channels.find((c) => c.id === "quote")?.text || ""} /></>}
-      {tab === "look" && <Panel title="Look"><Setting title="Theme" control={<Segmented label="Theme" value={ui.theme} options={[["dark", "Dark"], ["light", "Light"]] as const} onChange={(theme) => ui.set({ theme })} />} /><Setting title="Expert view" control={<Switch on={ui.expert} label="Expert view" onChange={(expert) => ui.set({ expert })} />}>Shows more chart lines and the technical log.</Setting><Setting title="Movement" control={<Switch on={ui.motion} label="Movement" onChange={(motion) => ui.set({ motion })} />}>Off removes animation. Your computer's own setting is followed too.</Setting><Setting title="Welcome guide" control={<button className="btn sm" onClick={() => ui.set({ welcomed: false })}>Show again</button>} />{ui.expert && <Setting title="Component gallery" control={<button className="btn sm" onClick={() => ui.go("gallery")}>Open</button>}>Every building block of the screens, for developers.</Setting>}</Panel>}
+      {tab === "look" && <Panel title="Look"><Setting title="Theme" control={<Segmented label="Theme" value={ui.theme} options={[["dark", "Dark"], ["light", "Light"]] as const} onChange={(theme) => ui.set({ theme })} />} /><Setting title="Colour" control={<div className="row" role="group" aria-label="Colour">{ACCENTS.map(([id, name]) => <button key={id} className="swatch" data-accent={id} aria-label={name} title={name} aria-pressed={ui.accent === id} onClick={() => ui.set({ accent: id })}><i /></button>)}</div>}>For buttons and menus. Prices and warnings keep their own colours.</Setting><Setting title="Expert view" control={<Switch on={ui.expert} label="Expert view" onChange={(expert) => ui.set({ expert })} />}>Shows more chart lines and the technical log.</Setting><Setting title="Movement" control={<Switch on={ui.motion} label="Movement" onChange={(motion) => ui.set({ motion })} />}>Off removes animation. Your computer's own setting is followed too.</Setting><Setting title="Welcome guide" control={<button className="btn sm" onClick={() => ui.set({ welcomed: false })}>Show again</button>} />{ui.expert && <Setting title="Component gallery" control={<button className="btn sm" onClick={() => ui.go("gallery")}>Open</button>}>Every building block of the screens, for developers.</Setting>}</Panel>}
       {tab === "health" && <Health />}
       <p className="tiny faint">Last update {atShort(o.now)}</p>
     </div>

@@ -131,13 +131,14 @@ async def test_claude_can_only_read(client, monkeypatch):
     monkeypatch.setattr(mcp_server, "_get", lambda path: client.get(path).json())
     server = mcp_server.build()
     tools = await server.list_tools()
-    assert len(tools) == 9
+    assert len(tools) == 11
     client.engine.db.execute(
         "INSERT INTO research(ts, symbol, strategy, timeframe, cost_profile, fingerprint, body) VALUES (1,?,?,'1h',?,'f',?)",
         ("BTC-PERP", "squeeze_breakout", "BTC-PERP", json.dumps(STUDY)),
     )
     for t in tools:
-        assert t.annotations.read_only_hint and not t.annotations.destructive_hint
+        # Only "connect" is more than reading: it may start the app.
+        assert t.annotations.read_only_hint == (t.name != "connect") and not t.annotations.destructive_hint
         needs = {"symbol": "DEMO-GOLD"} if "symbol" in t.input_schema.get("properties", {}) else {}
         if t.name == "get_candles":
             needs["timeframe"] = "15m"

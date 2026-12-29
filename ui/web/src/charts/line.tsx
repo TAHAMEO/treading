@@ -83,10 +83,11 @@ export function LineChart({ series, height, format, label, zero }: { series: Lin
   );
 }
 
-export function Sparkline({ values, width = 96, height = 26 }: { values: number[]; width?: number; height?: number }) {
-  if (values.length < 2) return <span className="faint">–</span>;
+/** The last day as one shape. The number beside it carries the exact change. */
+export function AreaSpark({ values, up }: { values: number[]; up: boolean }) {
   const lo = Math.min(...values);
   const span = Math.max(...values) - lo || 1;
-  const d = values.map((v, i) => `${i ? "L" : "M"}${((i / (values.length - 1)) * (width - 2) + 1).toFixed(1)} ${(height - 2 - ((v - lo) / span) * (height - 4)).toFixed(1)}`).join("");
-  return <svg width={width} height={height} aria-hidden="true"><path d={d} fill="none" stroke="var(--ink-2)" strokeWidth="1.5" strokeLinejoin="round" /></svg>;
+  const d = values.map((v, i) => `${i ? "L" : "M"}${((i / (values.length - 1)) * 200).toFixed(1)} ${(48 - ((v - lo) / span) * 42).toFixed(1)}`).join("");
+  const color = up ? "up" : "down";
+  return <svg className="area" viewBox="0 0 200 54" preserveAspectRatio="none" aria-hidden="true"><path d={`${d}L200 54L0 54Z`} fill={`var(--${color}-soft)`} /><path d={d} fill="none" stroke={`var(--${color})`} strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" /></svg>;
 }

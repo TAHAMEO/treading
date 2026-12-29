@@ -31,4 +31,8 @@ $data = Test-Path (Join-Path $env:LOCALAPPDATA 'MarketMind\data')
 $mcp = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}' | & "$env:LOCALAPPDATA\MarketMind\app\.venv\Scripts\python.exe" -m marketmind mcp 2>$null
 if ("$mcp" -match 'serverInfo') { '::notice::Claude connection answers' } else { "::error::Claude connection did not answer: $mcp"; exit 1 }
 Stop-App
+# The app is closed now. Saying "connect" to Claude must bring it back.
+$said = & "$env:LOCALAPPDATA\MarketMind\app\.venv\Scripts\python.exe" (Join-Path $PSScriptRoot 'connect_check.py') "LOCALAPPDATA=$env:LOCALAPPDATA" 2>&1 | Select-Object -Last 1
+if ("$said" -match 'app started by it: True') { "::notice::$said" } else { "::error::connect did not work: $said"; exit 1 }
+Stop-App
 exit 0

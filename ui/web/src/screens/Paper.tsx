@@ -6,6 +6,7 @@ import { useCommand, usePaper } from "../lib/api";
 import { atShort, money, price, quantity, r, share } from "../lib/format";
 import { useUi } from "../lib/store";
 import type { ClosedTrade, OpenTrade } from "../lib/types";
+import { WinLoss } from "./Plan";
 import { SideWord } from "./Setups";
 
 const EXIT: Record<string, string> = { STOP: "Stop", TARGET: "Target", TIME: "Time limit", MANUAL: "You closed it" };
@@ -29,7 +30,7 @@ function Open({ trades }: { trades: OpenTrade[] }) {
   return (
     <div className="table-wrap"><table>
       <thead><tr><th>Trade</th><th className="right">Size</th><th className="right">Entry</th><th className="right">Now</th><th className="right">Stop</th><th className="right">Target</th><th className="right">Result, USD</th><th /></tr></thead>
-      <tbody>{trades.map((t) => <tr key={t.id}><td><SideWord side={t.side} /> {t.name}<div className="tiny faint">{atShort(t.opened_ts)}</div></td><td className="right num">{quantity(t.volume)}</td><td className="right num">{price(t.entry, t.decimals)}</td><td className="right num">{price(t.price, t.decimals)}</td><td className="right num">{price(t.stop, t.decimals)}</td><td className="right num">{price(t.target, t.decimals)}</td><td className="right"><Result value={t.floating} /></td><td className="right"><button className="btn sm" disabled={busy} onClick={() => void send("CLOSE_TRADE", { trade_id: t.id })}>Close now</button></td></tr>)}</tbody>
+      <tbody>{trades.map((t) => <tr key={t.id}><td><SideWord side={t.side} /> {t.name}<div className="tiny faint">{atShort(t.opened_ts)}</div></td><td className="right num">{quantity(t.volume)}</td><td className="right num">{price(t.entry, t.decimals)}</td><td className="right num">{price(t.price, t.decimals)}</td><td className="right num">{price(t.stop, t.decimals)}</td><td className="right num">{t.target === null ? <span className="small faint">Stop follows</span> : price(t.target, t.decimals)}</td><td className="right"><Result value={t.floating} /></td><td className="right"><button className="btn sm" disabled={busy} onClick={() => void send("CLOSE_TRADE", { trade_id: t.id })}>Close now</button></td></tr>)}</tbody>
     </table></div>
   );
 }
@@ -63,6 +64,7 @@ export function PaperScreen() {
         <Panel title={account === "PAPER" ? "Paper account" : "Practice account"} help="paper" actions={account === "PRACTICE" ? <Chip tone="lab">Made-up prices</Chip> : undefined}>
           <dl className="stats"><Stat label="Worth now, USD"><span className="num">{money(d.account.equity)}</span></Stat><Stat label="Balance"><span className="num">{money(d.account.balance)}</span></Stat><Stat label="Open result"><Result value={d.account.floating} /></Stat><Stat label="At risk now"><span className="num">{money(d.account.open_risk)}</span></Stat>
             <Stat label="Finished trades"><span className="num">{s.closed}</span></Stat><Stat label="Total result"><Result value={s.net} /></Stat><Stat label="Winners"><span className="num">{share(s.win_rate)}</span></Stat><Stat label="Average result"><Result value={s.average_r} text={r(s.average_r)} /></Stat><Stat label="Costs paid"><span className="num">{money(s.costs)}</span></Stat></dl>
+          {s.closed > 0 && <div style={{ marginTop: 16, maxWidth: 420 }}><WinLoss won={s.win_rate} trades={s.closed} /></div>}
           {s.closed > 0 && s.closed < 100 && <p className="small muted" style={{ marginTop: 14 }}>{s.closed} trades is too few to judge an idea. Luck decides most of the result until there are 100 or more.</p>}
         </Panel>
         <Panel title="Open trades" flush><Open trades={d.open} /></Panel>

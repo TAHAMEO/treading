@@ -237,12 +237,8 @@ class Commands:
         setup = self.e.setups.get(p.setup_id)
         if setup is None:
             raise Refused("This setup has expired.")
-        taken = self.e.db.execute(
-            "SELECT 1 FROM trades WHERE symbol = ? AND strategy = ? AND timeframe = ? AND opened_ts >= ?",
-            (setup.symbol, setup.strategy, setup.timeframe, setup.created_ts),
-        ).fetchone()
-        if taken:
-            raise Refused("You already took this setup.")
+        if self.e.taken(setup):
+            raise Refused("This idea already has a paper trade on this market.")
         return self._open(setup, now)
 
     def _own_trade(self, p: OwnTrade, now: int) -> dict[str, Any]:

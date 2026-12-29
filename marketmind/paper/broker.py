@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import ROUND_UP, Decimal
 from typing import Any
 
@@ -18,6 +18,9 @@ from marketmind.risk.gate import GateResult
 CENT = Decimal("0.01")
 ZERO = Decimal(0)
 MAX_HOLD_BARS = 96
+NO_LIMIT = 4_102_444_800_000
+"""The year 2100: a trade with a moving stop has no time limit."""
+EXACT_OPENING_MS = 300_000
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,11 +35,14 @@ class PaperTrade:
     units: Decimal
     entry: Decimal
     stop: Decimal
-    target: Decimal
+    target: Decimal | None
     risk: Decimal
     opened_ts: int
     checked_ts: int
     expires_ts: int
+    trail: float = 0.0
+    best: Decimal = ZERO
+    moved_ts: int = 0
 
     @property
     def is_long(self) -> bool:
@@ -51,8 +57,9 @@ def ledger_for(inst: Instrument) -> LedgerName:
 def _trade(r: sqlite3.Row) -> PaperTrade:
     return PaperTrade(
         r["id"], LedgerName(r["ledger"]), r["symbol"], r["strategy"], r["timeframe"], Side(r["side"]),
-        Decimal(r["volume"]), Decimal(r["units"]), Decimal(r["entry"]), Decimal(r["stop"]), Decimal(r["target"]),
-        Decimal(r["risk"]), r["opened_ts"], r["checked_ts"], r["expires_ts"],
+        Decimal(r["volume"]), Decimal(r["units"]), Decimal(r["entry"]), Decimal(r["stop"]),
+        Decimal(r["target"]) if r["target"] else None, Decimal(r["risk"]), r["opened_ts"], r["checked_ts"], r["expires_ts"],
+        r["trail"], Decimal(r["best"] or 0), r["moved_ts"],
     )  # fmt: skip
 
 
@@ -88,14 +95,23 @@ class PaperBroker:
             raise ValueError("The safety gate did not allow this trade.")
         cur = self.db.execute(
             "INSERT INTO trades(ledger, symbol, strategy, timeframe, side, volume, units, entry, stop, target, risk, "
-            "opened_ts, checked_ts, expires_ts, status, reason, evidence) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'OPEN',?,?)",
+            "opened_ts, checked_ts, expires_ts, status, reason, evidence, trail, best, moved_ts) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'OPEN',?,?,?,?,?)",
             (
                 ledger_for(inst).value, inst.symbol, setup.strategy, setup.timeframe, setup.side.value, str(size.volume),
-                str(size.volume * inst.contract_size), str(entry), str(to_decimal(setup.stop)), str(to_decimal(setup.target)),
-                str(size.loss_at_stop), now, now, now + hold_ms, setup.reason, json.dumps(evidence),
+                str(size.volume * inst.contract_size), str(entry), str(to_decimal(setup.stop)),
+                "" if setup.target is None else str(to_decimal(setup.target)), str(size.loss_at_stop), now, now,
+                NO_LIMIT if setup.trail else now + hold_ms, setup.reason, json.dumps(evidence), setup.trail,
+                str(to_decimal(setup.entry)), setup.created_ts,
             ),
         )  # fmt: skip
         return int(cur.lastrowid or 0)
+
+    def move_stop(self, t: PaperTrade) -> None:
+        self.db.execute(
+            "UPDATE trades SET stop=?, best=?, moved_ts=? WHERE id=? AND status='OPEN'",
+            (str(t.stop), str(t.best), t.moved_ts, t.id),
+        )
 
     def close(self, t: PaperTrade, price: Decimal, reason: str, now: int, inst: Instrument) -> Decimal:
         gross = fills.gross_pnl(t.is_long, t.entry, price, t.units).quantize(CENT)
@@ -114,6 +130,15 @@ class PaperBroker:
         return gross - costs
 
 
+def follow(t: PaperTrade, bar: Bar, step_ms: int, atr: float, decimals: int) -> PaperTrade:
+    """The trade after one more candle of its own timeframe has closed: same rule as in the backtest."""
+    close = to_decimal(bar.close)
+    best = max(t.best, close) if t.is_long else min(t.best, close)
+    gap = to_decimal(t.trail * atr)
+    stop = fills.moved_stop(t.is_long, t.stop, best, gap).quantize(Decimal(1).scaleb(-decimals - 1))
+    return replace(t, best=best, stop=stop, moved_ts=bar.ts + step_ms)
+
+
 def check_quote(t: PaperTrade, quote: Quote, inst: Instrument) -> tuple[Decimal, str] | None:
     """Stops and targets against the live price you could actually trade at."""
     p = quote.bid if t.is_long else quote.ask
@@ -124,10 +149,19 @@ def check_bars(t: PaperTrade, bars: Sequence[Bar], step_ms: int, inst: Instrumen
     """Replay the time the app was closed, candle by candle, so no stop is missed."""
     half = inst.costs.assumed_spread / 2
     for b in bars:
-        if not b.closed or b.ts + step_ms <= t.checked_ts or b.ts < t.opened_ts:
+        if not b.closed or b.ts + step_ms <= t.checked_ts:
             continue
+        target = t.target
+        if b.ts < t.opened_ts:
+            # The trade opened inside this candle. Its high and low may be older than the trade, so only a stop
+            # counts, and only when the candle is short: the careful answer to a question it cannot settle.
+            if step_ms > EXACT_OPENING_MS:
+                continue
+            target = None
         first, high, low = (to_decimal(x) for x in (b.open, b.high, b.low))
-        hit = fills.exit_on_range(t.is_long, t.stop, t.target, first, high, low, half, inst.costs.slippage)
+        if b.ts < t.opened_ts:
+            first = t.entry
+        hit = fills.exit_on_range(t.is_long, t.stop, target, first, high, low, half, inst.costs.slippage)
         if hit:
             return *hit, b.ts + step_ms
         if b.ts + step_ms >= t.expires_ts:

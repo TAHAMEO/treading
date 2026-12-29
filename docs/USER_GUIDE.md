@@ -24,13 +24,23 @@
 | Screen | क्या मिलता है |
 |---|---|
 | Home | सारे markets, आज price कितना चल सकता है और अब तक कितना चल चुका है, alerts, position size |
-| Chart | Candles, lines, structure और Replay (पुराना समय एक-एक candle चलाकर देखो) |
+| Chart | Live candles, trade कहाँ लेनी है (entry, stop, target), पुरानी trades, और Replay (पुराना समय एक-एक candle चलाकर देखो) |
 | Order flow | कौन ख़रीद रहा है, कौन बेच रहा है, बड़े orders कहाँ हैं |
 | Setups | मौका है या नहीं, और 16 safety checks |
 | Paper trading | नकली पैसे की trades, नतीजे, journal |
 | Research | कोई idea असली पुराने data पर, costs काटकर, सच में चलता है या नहीं |
 | Records | तुम्हारे असली trades और investments की diary |
 | Settings | Limits, Claude, MT5, theme, और सब कुछ ठीक चल रहा है या नहीं |
+
+### Chart पर trade के zones कैसे पढ़ें
+
+1. Chart में दाईं तरफ़ **Trade plan** से idea चुनो। शुरुआत **Trend follow** और **4h** से करो।
+2. Chart पर लाल डिब्बा entry से stop तक है: इतना risk है। हरा डिब्बा entry से target तक है। Trend follow में target नहीं होता, stop price के पीछे-पीछे चलता है।
+3. **Buy above** या **Sell below** वह price है जिसका idea इंतज़ार कर रहा है। Candle उसके पार **बंद** हो, तभी signal बनता है।
+4. पतली lines पुरानी trades हैं: नीली जीती, नारंगी हारी।
+5. **Trade it on paper by itself** चालू करोगे तो app नकली पैसे से खुद trade लेगी। यह शुरू में बंद रहता है। Bitcoin और Ether के लिए Settings में **Crypto paper trading** भी चालू करना होगा।
+
+**Trend follow के बारे में सच:** 13 markets की 2,179 पुरानी trades में यह 36% जीता और 64% हारा। फ़ायदा इसलिए बचा क्योंकि औसत जीत, औसत हार से करीब 2.4 गुना बड़ी थी। लगातार 16 हार भी आई हैं। सिर्फ़ gold पर यह अभी साबित नहीं हुआ है। इसलिए अभी सिर्फ़ paper पर चलाओ।
 
 ## 4. रोज़ का एक काम
 
@@ -40,10 +50,13 @@ Live market पर paper trade से पहले किसी भी economic 
 
 1. Claude Desktop install करके एक बार खोलो।
 2. MarketMind में **Settings → Connections → Connect Claude Desktop** दबाओ।
-3. Claude को पूरा बंद करके फिर खोलो। MarketMind चलती रहनी चाहिए।
-4. Claude से पूछो: "मेरा gold setup BLOCKED क्यों है?" या "मेरी paper trades देखो, मैं क्या गलती कर रहा हूँ?"
+3. Claude को पूरा बंद करके फिर खोलो।
+4. Claude से बोलो: **"connect"**। MarketMind बंद हो तो Claude उसे खुद खोल देगा, फिर live prices बताएगा।
+5. फिर पूछो: "gold में अगली trade कहाँ है?", "मेरा gold setup BLOCKED क्यों है?" या "मेरी paper trades देखो, मैं क्या गलती कर रहा हूँ?"
 
-Claude सिर्फ़ पढ़ सकता है। वह trade नहीं कर सकता और कुछ बदल नहीं सकता। जो वह पढ़ता है, वह Claude को वैसे ही जाता है जैसे तुम्हारा कोई भी message।
+यह उसी computer के Claude में चलता है जिस पर MarketMind है। Phone या website वाला Claude तुम्हारे computer तक नहीं पहुँच सकता।
+
+Claude app खोल सकता है और पढ़ सकता है। वह trade नहीं कर सकता और कुछ बदल नहीं सकता। जो वह पढ़ता है, वह Claude को वैसे ही जाता है जैसे तुम्हारा कोई भी message।
 
 ## 6. अपने broker का gold price (MT5)
 
@@ -52,7 +65,7 @@ Claude सिर्फ़ पढ़ सकता है। वह trade नह�
 ## 7. Research कैसे करें
 
 1. **Research** में Gold के सामने **Download** दबाओ (करीब आधा मिनट)।
-2. Idea और candles चुनो, फिर **Run the test**। सब एक साथ देखने के लिए **Run every test** दबाओ (करीब आधा मिनट)।
+2. Idea और candles चुनो, फिर **Run the test**। सब एक साथ देखने के लिए **Run every test** दबाओ (करीब 10 सेकंड)।
 3. नतीजा तीन में से एक होता है: **Passed**, **Not proven** या **Too few trades to know**।
 
 **All tests side by side** में हर idea हर market पर दिखता है। जो idea सिर्फ़ एक खाने में अच्छा दिखे और बाकी में नहीं, वह शायद किस्मत है।

@@ -14,15 +14,20 @@ import httpx
 
 from marketmind.core.types import TIMEFRAMES, Bar
 from marketmind.data.okx import OkxError, OkxRest
+from marketmind.engine.market import MarketState
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS history(
   symbol TEXT NOT NULL, ts INTEGER NOT NULL, open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL,
   close REAL NOT NULL, volume REAL NOT NULL, PRIMARY KEY(symbol, ts)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS chart_bars(
+  symbol TEXT NOT NULL, timeframe TEXT NOT NULL, ts INTEGER NOT NULL, open REAL NOT NULL, high REAL NOT NULL,
+  low REAL NOT NULL, close REAL NOT NULL, volume REAL NOT NULL, PRIMARY KEY(symbol, timeframe, ts)) WITHOUT ROWID;
 """
 BASE = "15m"
 STEP = TIMEFRAMES[BASE]
 PAGE = 300
+MAX_CATCH_UP = 280
 MAX_HISTORY_MS = 3 * 365 * 86_400_000
 
 
@@ -83,6 +88,45 @@ def store(db: sqlite3.Connection, symbol: str, bars: Sequence[Bar]) -> None:
         [(symbol, b.ts, b.open, b.high, b.low, b.close, b.volume) for b in bars if b.closed],
     )
     db.commit()
+
+
+def remember(db: sqlite3.Connection, state: MarketState) -> None:
+    """Keeps the closed chart candles that were not kept yet. The caller saves."""
+    symbol = state.inst.symbol
+    for timeframe in state.bars:
+        rows = state.closed_bars(timeframe)
+        if not rows:
+            continue
+        last = db.execute(
+            "SELECT MAX(ts) FROM chart_bars WHERE symbol = ? AND timeframe = ?", (symbol, timeframe)
+        ).fetchone()[0]
+        first = db.execute(
+            "SELECT MIN(ts) FROM chart_bars WHERE symbol = ? AND timeframe = ?", (symbol, timeframe)
+        ).fetchone()[0]
+        new = [b for b in rows if last is None or b.ts > last or b.ts < first]
+        if new:
+            db.executemany(
+                "INSERT OR REPLACE INTO chart_bars VALUES (?,?,?,?,?,?,?,?)",
+                [(symbol, timeframe, b.ts, b.open, b.high, b.low, b.close, b.volume) for b in new],
+            )
+            db.execute(
+                "DELETE FROM chart_bars WHERE symbol = ? AND timeframe = ? AND ts < ?", (symbol, timeframe, rows[0].ts)
+            )
+
+
+def recall(db: sqlite3.Connection, state: MarketState, now: int) -> None:
+    """Chart candles from the last run. Anything too old to be joined up in one go, or with a hole, is left out."""
+    for timeframe, step in TIMEFRAMES.items():
+        rows = [
+            Bar(*r)
+            for r in db.execute(
+                "SELECT ts, open, high, low, close, volume FROM chart_bars WHERE symbol = ? AND timeframe = ? ORDER BY ts",
+                (state.inst.symbol, timeframe),
+            )
+        ]
+        whole = all(b.ts - a.ts == step for a, b in pairwise(rows))
+        if rows and whole and (now - rows[-1].ts) // step < MAX_CATCH_UP:
+            state.merge_bars(timeframe, rows, now)
 
 
 def resample(bars: Sequence[Bar], timeframe: str) -> list[Bar]:

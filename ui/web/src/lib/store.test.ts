@@ -9,9 +9,10 @@ beforeEach(() => {
 const ui = () => useUi.getState();
 
 it("starts on Home with the practice account and the simple view", () => {
-  expect([ui().screen, ui().symbol, ui().timeframe, ui().theme, ui().account]).toEqual(["home", "XAU-PERP", "15m", "dark", "PRACTICE"]);
+  expect([ui().screen, ui().symbol, ui().timeframe, ui().theme, ui().account]).toEqual(["home", "XAU-PERP", "4h", "dark", "PRACTICE"]);
   expect([ui().motion, ui().expert, ui().welcomed, ui().palette, ui().drawer, ui().solid]).toEqual([true, false, false, false, false, false]);
-  expect(Object.entries(ui().overlays).filter(([, on]) => on).map(([k]) => k)).toEqual(["bands", "structure"]);
+  expect(Object.entries(ui().overlays).filter(([, on]) => on).map(([k]) => k)).toEqual(["plan", "past"]);
+  expect([ui().idea, ui().accent]).toEqual(["trend_follow", "iris"]);
 });
 
 it("moves between screens, closes what was open, and follows the back button", () => {
@@ -49,5 +50,12 @@ it("remembers choices but not what was open", () => {
   ui().set({ theme: "light", expert: true, drawer: true });
   const saved = JSON.parse(localStorage.getItem("marketmind") ?? "{}") as { state: Record<string, unknown> };
   expect(saved.state).toMatchObject({ theme: "light", expert: true, symbol: "XAU-PERP" });
-  expect(Object.keys(saved.state).sort()).toEqual(["account", "expert", "motion", "overlays", "symbol", "theme", "timeframe", "welcomed"]);
+  expect(Object.keys(saved.state).sort()).toEqual(["accent", "account", "expert", "idea", "motion", "overlays", "symbol", "theme", "timeframe", "welcomed"]);
+});
+
+it("keeps the owner's choices from version 1 and shows the new trade zones", async () => {
+  localStorage.setItem("marketmind", JSON.stringify({ state: { theme: "light", timeframe: "1h", symbol: "BTC-PERP", overlays: { bands: true } }, version: 0 }));
+  await useUi.persist.rehydrate();
+  expect([ui().theme, ui().timeframe, ui().symbol, ui().accent]).toEqual(["light", "1h", "BTC-PERP", "iris"]);
+  expect([ui().overlays.plan, ui().overlays.past, ui().overlays.bands]).toEqual([true, true, false]);
 });
