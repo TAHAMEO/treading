@@ -25,7 +25,7 @@
 | Average loss | −0.64 R | −0.84 R | −0.65 R |
 | Average per trade | +0.15 R | +0.08 R | +0.12 R |
 | Won money for each 1 USD lost | 1.37 USD | 1.26 USD | 1.29 USD |
-| Longest run of losses | 16 | **6** | 15 |
+| Longest run of losses in one market | 16 | **8** | 16 |
 
 The 2.0 column was measured on 13 coin markets, the new ones on real spot gold, Bitcoin and Ether, so they cannot be compared exactly. On real spot gold, which I did not have before, the old rule made nothing: −0.02 R over 190 trades.
 
