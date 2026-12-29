@@ -145,7 +145,7 @@ The first four rows are from version 1.0; that code has not changed since. The l
 | Real trading does worse than paper trading | High | Large orders and fast news get worse prices than the app assumes |
 | Your broker's spread differs from the 0.35 USD assumed | Medium | Gold results with broker costs would shift |
 | A stop hit in the same minute the trade was opened, just before you close the app, is missed | Low | Check open trades when you start the app again |
-| Trouble after several days without a restart | Low | Longest single run so far is hours, not weeks |
+| Trouble after days without a restart | Low to medium | The longest measured live run was 48 minutes. If the app feels slow, restart it; nothing is lost |
 | OKX changes its data format | Low, but one day | The app stops showing data rather than showing wrong data |
 | A fault nobody has seen | There is always some chance | Settings, Health, Help file collects what is needed to find it |
 
