@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from marketmind.api import claude_setup, mcp_server
+from marketmind.api import claude_setup, mcp_server, views
 from marketmind.api.server import create_app
 from marketmind.engine.app import Engine
 
@@ -162,3 +162,20 @@ def test_a_fresh_copy_has_every_file():
         pytest.skip("not a git copy")
     here = {p.relative_to(root).as_posix() for p in SRC.rglob("*") if p.is_file() and "__pycache__" not in p.parts}
     assert here == set(known.stdout.split())
+
+
+def test_a_study_is_only_shown_on_the_market_it_tested(tmp_path):
+    e = Engine(tmp_path, online=False)
+    rows = [
+        ("XAU-PERP", "XAU-PERP", "A"),  # the OKX contract with its own costs
+        ("XAU-PERP", "XAUUSD", "B"),  # gold history with the broker's costs
+        ("BTC-PERP", "XAUUSD", "C"),  # Bitcoin history with gold costs fits no market
+        ("ETH-PERP", "ETH-PERP", "D"),
+    ]
+    for data, costs, verdict in rows:
+        e.db.execute(
+            "INSERT INTO research(ts, symbol, strategy, timeframe, cost_profile, fingerprint, body) "
+            "VALUES (1,?,'s','1h',?,'f',?)",
+            (data, costs, json.dumps({"verdict": verdict})),
+        )
+    assert views._latest_verdicts(e) == {"XAU-PERP|s|1h": "A", "XAUUSD|s|1h": "B", "ETH-PERP|s|1h": "D"}

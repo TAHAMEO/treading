@@ -17,6 +17,7 @@ import numpy as np
 
 from marketmind import __version__
 from marketmind.core.clock import gold_market_open, now_ms, sessions, utc_day
+from marketmind.core.instruments import INSTRUMENTS
 from marketmind.core.logs import RECENT, redact
 from marketmind.core.types import TIMEFRAMES, Side
 from marketmind.data import cftc, history
@@ -196,8 +197,14 @@ def evidence(e: Engine, symbol: str, timeframe: str) -> dict[str, Any]:
 
 
 def _latest_verdicts(e: Engine) -> dict[str, str]:
-    rows = e.db.execute("SELECT strategy, timeframe, body FROM research ORDER BY id").fetchall()
-    return {f"{r['strategy']}|{r['timeframe']}": json.loads(r["body"])["verdict"] for r in rows}
+    """The newest study of the same market with that market's own costs. A gold study says nothing about Bitcoin."""
+    rows = e.db.execute("SELECT symbol, cost_profile, strategy, timeframe, body FROM research ORDER BY id").fetchall()
+    out = {}
+    for r in rows:
+        data, costs = INSTRUMENTS[r["symbol"]], INSTRUMENTS[r["cost_profile"]]
+        if data is costs or (data.is_gold and costs.is_gold):
+            out[f"{costs.symbol}|{r['strategy']}|{r['timeframe']}"] = json.loads(r["body"])["verdict"]
+    return out
 
 
 def setups(e: Engine) -> dict[str, Any]:
@@ -216,7 +223,7 @@ def setups(e: Engine) -> dict[str, Any]:
                 "verdict": g.verdict, "primary": asdict(g.primary) if g.primary else None,
                 "checks": [asdict(c) for c in g.checks], "live_entry": g.entry,
                 "size": asdict(g.size) if g.size and g.size.ok else None,
-                "research": verdicts.get(f"{s.strategy}|{s.timeframe}", "NOT_TESTED"),
+                "research": verdicts.get(f"{s.symbol}|{s.strategy}|{s.timeframe}", "NOT_TESTED"),
                 "groups": combine(readings), "readings": [asdict(r) for r in readings],
             }
         )  # fmt: skip

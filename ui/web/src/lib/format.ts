@@ -40,7 +40,7 @@ export function amount(x: Num): string {
   if (!known(x)) return DASH;
   const n = Math.abs(Number(x));
   if (n === 0) return "0";
-  if (n >= 1e6) return `${fixed(Number(x) / 1e6, 2)}M`;
+  if (n >= 999_950) return `${fixed(Number(x) / 1e6, 2)}M`;
   if (n >= 1e4) return `${fixed(Number(x) / 1e3, 1)}K`;
   return fixed(x, n >= 100 ? 0 : n >= 1 ? 2 : 3);
 }
