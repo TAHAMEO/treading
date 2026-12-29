@@ -156,6 +156,7 @@ def test_a_live_trade_sells_half_moves_its_stop_and_keeps_honest_books(w, side):
     row = w.e.db.execute("SELECT * FROM trades").fetchone()
     assert (row["status"], row["exit_reason"]) == ("CLOSED", "STOP")
     net = D(row["gross"]) - D(row["costs"])
+    assert w.e.notices[-1]["text"].endswith(f"Result {net:+.2f} USD."), "the message counts both halves"
     assert w.e.ledger.balance(LedgerName.PRACTICE) == 100_000 + net and w.e.ledger.verify(LedgerName.PRACTICE)
     kinds = [x.kind for x in w.e.ledger.entries(LedgerName.PRACTICE)]
     assert kinds.count(Kind.TRADE_PNL) == 2
@@ -201,18 +202,18 @@ def test_selling_half_of_bitcoin_with_fees_is_worked_out_by_hand(w):  # noqa: F8
     assert (step, btc.costs.fee_bps, btc.costs.holding_bps_per_8h) == (D("0.0001"), 5, 1)
     already_open(w, "BTC-PERP")
     w.e.db.execute(
-        "UPDATE trades SET units='0.0525', entry='90000.05', stop='87000', risk='160.13', opened_ts=?, trail=3, half='91500'",
+        "UPDATE trades SET units='0.0527', entry='90000.05', stop='87000', risk='160.13', opened_ts=?, trail=3, half='91500'",
         (opened,),
     )
     [t] = w.e.broker.open_trades()
     done = w.e.broker.take_half(t, D("91500.55"), opened + 12 * HOUR, btc)
-    # Half of 0.0525 is 0.02625, rounded down to whole steps: 0.0262 sold, 0.0263 kept.
-    # 0.0262 x 1500.50 = 39.31. Fees 0.05% of 2358.00 and of 2397.31, holding 0.01% x 1.5 of 2358.00: 2.7314 rounded up.
-    assert (done.units, done.banked_gross, done.banked_costs) == (D("0.0263"), D("39.31"), D("2.74"))
+    # Half of 0.0527 is 0.02635, rounded down to whole steps: 0.0263 sold, 0.0264 kept.
+    # 0.0263 x 1500.50 = 39.46. Fees 0.05% of 2367.00 and of 2406.46, holding 0.01% x 1.5 of 2367.00: 2.7418 rounded up.
+    assert (done.units, done.banked_gross, done.banked_costs) == (D("0.0264"), D("39.46"), D("2.75"))
     assert (done.stop, done.half_ts, done.checked_ts, done.open_risk) == (t.entry, w.now + 12 * HOUR, w.now + 12 * HOUR, 0)
     assert w.e.broker.open_trades() == [done], "what was saved is what was worked out"
     booked = [(x.kind, x.amount) for x in w.e.ledger.entries(LedgerName.PAPER)]
-    assert sorted(booked, key=str) == sorted([(Kind.TRADE_PNL, D("39.31")), (Kind.FEE, D("-2.74"))], key=str)
+    assert sorted(booked, key=str) == sorted([(Kind.TRADE_PNL, D("39.46")), (Kind.FEE, D("-2.75"))], key=str)
 
 
 @pytest.mark.parametrize(("path", "ends"), [("up", "OPEN"), ("up, back", "STOP"), ("down", "STOP")])
@@ -456,6 +457,19 @@ def test_supertrend_and_parabolic_stay_on_the_right_side_of_price():
         assert b - a >= 1 and dots[a] == -dots[b]
 
 
+def test_years_of_candles_worked_through_in_parts_have_no_seam():
+    s = walk(45_000, 9)
+    for whole, first in ((ind._cci_line(s), 19), (score.calm_rank(atr(s), s.close), score.CALM_BARS - 1)):
+        assert np.isnan(whole[:first]).all()
+        for end in (20_000, 20_019, 20_020, 20_250, 40_100, 40_260, 45_000):
+            part = type(s)(*(getattr(s, f)[end - 600 : end] for f in ("ts", "open", "high", "low", "close", "volume")))
+            if first == 19:
+                assert whole[end - 1] == pytest.approx(ind._cci_line(part)[-1])
+            else:
+                x = (atr(s) / s.close)[end - score.CALM_BARS : end]
+                assert whole[end - 1] == pytest.approx((x < x[-1]).mean())
+
+
 @pytest.mark.parametrize("name", ind.INDICATORS)
 def test_the_drawn_lines_explain_the_signals_and_never_look_ahead(name):
     s = walk(700, 21)
@@ -618,7 +632,7 @@ def test_more_risk_means_bigger_falls():
     assert calm["trades"] == round(plan.long_check()["ideas"]["smart_breakout"]["per_year"])
 
 
-def test_the_newest_breakout_is_told_with_its_score_and_reasons():
+def test_the_newest_breakout_is_told_with_its_score_and_reasons(monkeypatch):
     bars = flat_then(*([100.0] * 200), 101.4)
     a = analyse(bars, "4h", same_view(bars, H4), GOLD.costs)
     told = plan._last_break(a)
@@ -626,3 +640,9 @@ def test_the_newest_breakout_is_told_with_its_score_and_reasons():
     assert told["score"] == b.score and told["liked"] == (b.score >= 0.62) and told["side"] is Side.LONG
     assert told["ts"] == bars[-1].ts + H4 and told["price"] == 101.4 and len(told["reasons"]) == 3
     assert plan._last_break(analyse(bars, "4h", {}, GOLD.costs)) is None, "without all votes nothing is claimed"
+    assert (told["needed"], told["liked"]) == (0.62, told["score"] >= 0.62)
+    shown = {x["id"]: x for x in plan.plans(a, GOLD)}
+    assert shown["smart_breakout"]["last_break"] == shown["trend_follow"]["last_break"] == told
+    assert "last_break" not in shown["squeeze_breakout"] or shown["squeeze_breakout"]["last_break"] is None
+    monkeypatch.setitem(score.model(), "threshold", told["score"])
+    assert plan._last_break(a)["liked"], "a score right at the limit is good enough"
