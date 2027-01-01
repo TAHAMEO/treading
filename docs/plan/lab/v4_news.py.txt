@@ -1,0 +1,20 @@
+import pandas as pd,numpy as np,warnings; warnings.filterwarnings('ignore')
+f=pd.read_csv('news/ff.csv',usecols=['DateTime','Currency','Impact','Event','Actual','Forecast','Previous']); u=f[f.Currency=='USD'].copy()
+loc=u.DateTime.str[:19]; u['lost']=loc.str.endswith('00:00:00'); day=pd.to_datetime(loc.str[:10]); real=pd.to_datetime(u.DateTime,utc=True)
+C={e:'08:30' for e in ('Non-Farm Employment Change','Unemployment Rate','Average Hourly Earnings m/m','CPI m/m','Core CPI m/m','CPI y/y','PPI m/m','Core PPI m/m','Retail Sales m/m','Core Retail Sales m/m','Unemployment Claims','Core PCE Price Index m/m','Durable Goods Orders m/m','Core Durable Goods Orders m/m','Advance GDP q/q','Prelim GDP q/q','Final GDP q/q','Empire State Manufacturing Index','Building Permits','Housing Starts','Trade Balance','Employment Cost Index q/q')}
+C|={'ISM Manufacturing PMI':'10:00','ISM Services PMI':'10:00','ISM Non-Manufacturing PMI':'10:00','JOLTS Job Openings':'10:00','CB Consumer Confidence':'10:00','New Home Sales':'10:00','Existing Home Sales':'10:00','Pending Home Sales m/m':'10:00','Philly Fed Manufacturing Index':'08:30','ADP Non-Farm Employment Change':'08:15','FOMC Statement':'14:00','Federal Funds Rate':'14:00','FOMC Meeting Minutes':'14:00','FOMC Press Conference':'14:30'}
+t=u.Event.map(C); ok=t.notna()
+# the listed day is the local day of the file; events without a listed hour get their usual hour, and so do the ones with one (fewer mix-ups)
+fix=pd.to_datetime(day.dt.strftime('%Y-%m-%d')+' '+t.fillna('08:30')).dt.tz_localize('America/New_York',ambiguous='NaT',nonexistent='NaT').dt.tz_convert('UTC')
+keep=real.where(~u.lost)
+ny=keep.dt.tz_convert('America/New_York'); nyday=ny.dt.strftime('%Y-%m-%d'); fix2=pd.to_datetime(nyday.fillna('2000-01-01')+' '+t.fillna('08:30')).dt.tz_localize('America/New_York',ambiguous='NaT',nonexistent='NaT').dt.tz_convert('UTC')
+fomc=u.Event.isin(['FOMC Statement','Federal Funds Rate']); u['utc']=np.where(ok,np.where(u.lost,fix,fix2),np.where(u.lost,np.datetime64('NaT'),keep.dt.tz_localize(None))); u['utc']=pd.to_datetime(u.utc,utc=True)
+early=fomc&(u.utc<pd.Timestamp('2013-03-01',tz='UTC')); u.loc[early&~u.lost,'utc']=keep[early&~u.lost]; u.loc[early&u.lost,'utc']+=pd.Timedelta(minutes=15)
+u=u[u.utc.notna()].drop_duplicates(['utc','Event'])
+x=np.load('../r3/m5/XAUUSD.npy'); T=x[:,0]; R=(x[:,2]-x[:,3])/x[:,4]
+def jump(ts,off):
+    k=np.searchsorted(T,ts+off*60000); k=k[(k<len(T)-1)]; return R[k]
+u['ms']=u.utc.astype('datetime64[ns, UTC]').astype('int64')//10**6
+for e in ('Non-Farm Employment Change','CPI m/m','Core CPI m/m','FOMC Statement','Unemployment Claims','ISM Manufacturing PMI','Retail Sales m/m','Advance GDP q/q','ADP Non-Farm Employment Change','Core PCE Price Index m/m','FOMC Press Conference','Core PPI m/m'):
+    q=u[(u.Event==e)&(u.ms>T[0])]; print(f"{e:32}{len(q):4}", ' '.join(f"{o:+}m:{1e4*np.median(jump(q.ms.values,o)):.0f}" for o in (-60,-30,-15,-5,0,5,15,30,60,120)), '| jump >2x before:', round(float(np.mean(jump(q.ms.values,0)>2*np.minimum(jump(q.ms.values,-15),jump(q.ms.values,-10)))),2))
+u.to_pickle('news.pkl'); h=u[u.Impact.str.contains('High')]; np.save('news_ts.npy',np.unique(h.ms.values).astype(float)); print(len(h),h.utc.min(),h.utc.max()); print(h.Event.value_counts().head(25).to_dict())

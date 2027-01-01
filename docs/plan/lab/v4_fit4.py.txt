@@ -1,0 +1,25 @@
+import sys; sys.path[:0]=['.','../r4']
+from ev4 import *; import lightgbm as lgb,pickle,warnings; warnings.filterwarnings('ignore')
+from sklearn.linear_model import LogisticRegression; from sklearn.pipeline import make_pipeline; from sklearn.preprocessing import StandardScaler; from sklearn.impute import SimpleImputer
+E=list(EX4); OLD=["vol_rank","break_size","range_atr","body","close_pos","cost","run","N","tf","agree"]; io=[NAMES.index(n) for n in OLD]
+ship=[i for i,n in enumerate(NAMES) if not n.startswith(('i_','o1','o2','o3')) and n not in ("to_news","since_news","side","weekday")]
+TRAIN=[p.stem for p in Path('m5').glob('*.npy') if p.stem!='PAXGUSDT']; FAMS=dict(brk=("break20","break55","break120"),dip=("dip",))
+_c={}
+def table(m,fam):
+    if m not in _c: d=np.load(f'../r4/ev/{m}.npz'); _c[m]=(d['X'],d['Y'])
+    X,Y=_c[m]; z=np.isin(Y[:,4],[signals_names.index(f) for f in FAMS[fam]]); return X[z],Y[z]
+def fit(fam,stop,jobs=4):
+    """stop(m): only trades that ended before this moment"""
+    X=[];Y=[];M=[]
+    for m in TRAIN:
+        x,y=table(m,fam); z=(y[:,0]<stop(m))&(y[:,2]<stop(m))&np.isfinite(y[:,6+E.index('half5')]); X.append(x[z]);Y.append(y[z]);M.append(np.full(z.sum(),m))
+    X=np.concatenate(X);Y=np.concatenate(Y);M=np.concatenate(M);X[~np.isfinite(X)]=np.nan; w=np.ones(len(Y))
+    for m in TRAIN: z=M==m; w[z]/=max(z.sum(),1)
+    for t in set(Y[:,3]): z=Y[:,3]==t; w[z]*=1/z.sum()*len(Y)
+    w/=w.mean(); y=Y[:,6+E.index('t0.5')]>0
+    a=make_pipeline(SimpleImputer(strategy='median'),StandardScaler(),LogisticRegression(C=.01,max_iter=300)).fit(np.clip(X[:,io],-50,2000),y,logisticregression__sample_weight=w)
+    b=lgb.LGBMClassifier(n_estimators=250,learning_rate=.03,num_leaves=15,min_child_samples=800,subsample=.5,subsample_freq=1,colsample_bytree=.4,reg_lambda=20,verbose=-1,n_jobs=jobs,random_state=0,deterministic=True,force_row_wise=True).fit(X[:,ship],y,sample_weight=w); return a,b,len(Y)
+def say(ab,X):
+    a,b,_=ab; X=np.where(np.isfinite(X),X,np.nan); return a.predict_proba(np.clip(X[:,io],-50,2000))[:,1],b.predict_proba(X[:,ship])[:,1]
+if __name__=="__main__":
+    F={f:fit(f,END) for f in FAMS}; pickle.dump(F,open('../r4/frozen.pkl','wb')); print({f:F[f][2] for f in F},len(ship),[NAMES[i] for i in ship])

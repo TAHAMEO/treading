@@ -1,0 +1,20 @@
+{
+ "news": [
+  "The US central bank's decision",
+  "The US central bank's press conference",
+  "The minutes of the US central bank",
+  "The US jobs report",
+  "US inflation",
+  "A survey of US factories",
+  "A private count of US jobs",
+  "US shop sales",
+  "US economic growth",
+  "US factory prices"
+ ],
+ "caught": [
+  {
+   "what": "x",
+   "share": 50
+  }
+ ]
+}

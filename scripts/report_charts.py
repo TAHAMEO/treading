@@ -1,6 +1,6 @@
 """Draws the graphs of docs/REPORT_EN.md as plain SVG files.
 
-They come from the long check, the indicator table and docs/quality/measurements_3.0.json.
+They come from the long check, the indicator table and docs/quality/measurements_4.0.json.
 """
 
 import json
@@ -176,21 +176,69 @@ def caught(rows: list[dict]) -> None:
     s.save("caught")
 
 
+def dial(rows: list[dict]) -> None:
+    """Two panels with one row each per target: the share won, and beside it what was left."""
+    s = Svg(64 + 34 * len(rows), "The same trades with nearer and farther targets: share won, and the average result")
+    left, right, w = 120, 450, 210
+    s.text(left, 20, "Won", 13, INK, bold=True)
+    s.text(right, 20, "Left per trade after costs", 13, INK, bold=True)
+    most = max(r["mean_r"] for r in rows)
+    for i, r in enumerate(rows):
+        y, chosen = 34 + i * 34, r["target"] == 0.5
+        s.text(left - 14, y + 15, f"{r['target']:g} R", 13, INK, "end", chosen)
+        s.bar(left, y + 3, w, 16, TRACK)
+        s.bar(left, y + 3, w * r["won"], 16, GREY, f"Target {r['target']} R: won {r['won']:.1%}")
+        s.text(left + w + 10, y + 16, f"{r['won']:.0%}", 13, INK, bold=True)
+        color = BLUE if r["mean_r"] > 0 else ORANGE
+        s.bar(
+            right,
+            y + 3,
+            max(2, w * abs(r["mean_r"]) / most),
+            16,
+            color,
+            f"Target {r['target']} R: {signed(r['mean_r'], 3)} R",
+        )
+        s.text(right + max(2, w * abs(r["mean_r"]) / most) + 10, y + 16, f"{signed(r['mean_r'], 3)} R", 13, INK, bold=True)
+    s.text(
+        left,
+        34 + 34 * len(rows) + 18,
+        "Rows: where the trade is closed in profit. 1 R is the amount risked. Bold is in the app.",
+        12,
+        SOFT,
+    )
+    s.save("dial")
+
+
+def news(rows: list[dict]) -> None:
+    s = Svg(40 + 32 * len(rows), "How much farther gold moves in the half hour after each kind of news")
+    x0, w, most = 300, 340, 6
+    s.text(x0, 16, "Times the usual move of that half hour", 12, SOFT)
+    for i, r in enumerate(rows):
+        y = 26 + i * 32
+        s.text(x0 - 14, y + 15, r["what"], 13, INK, "end")
+        s.bar(x0, y + 3, w * r["times"] / most, 16, BLUE, f"{r['what']}: {r['move_pct']}% against {r['usual_pct']}%")
+        s.text(x0 + w * r["times"] / most + 10, y + 16, f"{r['times']:.1f}x", 13, INK, bold=True)
+    s.line(x0 + w / most, 24, x0 + w / most, 26 + 32 * len(rows), INK)
+    s.save("news")
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     research = ROOT / "marketmind" / "research"
-    m = json.loads((ROOT / "docs" / "quality" / "measurements_3.0.json").read_text(encoding="utf-8"))
+    m = json.loads((ROOT / "docs" / "quality" / "measurements_4.0.json").read_text(encoding="utf-8"))
     ideas = json.loads((research / "long_check.json").read_text(encoding="utf-8"))["ideas"]
     table = json.loads((research / "indicator_check.json").read_text(encoding="utf-8"))
-    smart, trend = ideas["smart_breakout"], ideas["trend_follow"]
+    smart, trend, often = ideas["smart_breakout"], ideas["trend_follow"], ideas["high_win_rate"]
     names = {"gold_broker": "Gold, broker costs", "gold_okx": "Gold, OKX fees", "crypto": "Bitcoin and Ether"}
     won_lost([
-        ("Smart breakout (new)", smart["all"]), ("Trend follow (new score)", trend["all"]),
+        ("High win rate (new)", often["all"]), ("Smart breakout", smart["all"]), ("Trend follow", trend["all"]),
         ("Squeeze breakout", ideas["squeeze_breakout"]["all"]), ("Sweep and return", ideas["sweep_reversal"]["all"]),
     ])  # fmt: skip
     averages([
         ("Smart breakout", smart["all"]), *((f"   {names[g]}", r) for g, r in smart["groups"].items()),
         ("   without the score", smart["without_filter"]),
+        ("High win rate", often["all"]), *((f"   {names[g]}", r) for g, r in often["groups"].items()),
+        ("   without the score", often["without_filter"]),
         ("Trend follow", trend["all"]), *((f"   {names[g]}", r) for g, r in trend["groups"].items()),
         ("   without the score", trend["without_filter"]),
         ("Squeeze breakout", ideas["squeeze_breakout"]["all"]), ("Sweep and return", ideas["sweep_reversal"]["all"]),
@@ -200,6 +248,11 @@ def main() -> None:
     for market, title in (("gold", "Gold"), ("crypto", "Bitcoin and Ether")):
         rows = [(INDICATORS[k].name, cells) for k, cells in table["markets"][market]["table"].items()]
         heat(f"indicators-{market}", f"{title}: every indicator on every candle length", table["times"], rows)
+    dial(json.loads((research / "win_dial.json").read_text(encoding="utf-8"))["rows"])
+    events = json.loads((ROOT / "marketmind" / "news" / "effects.json").read_text(encoding="utf-8"))["events"]
+    wanted = m["news"]
+    found = {e["what"]: e for e in (events.values() if isinstance(events, dict) else events)}
+    news([found[x] for x in wanted])
     caught(m["caught"])
 
 

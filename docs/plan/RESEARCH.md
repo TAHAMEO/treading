@@ -139,6 +139,10 @@ A high win rate is not the goal by itself: a pullback rule in the same search wo
 
 ## 6. Version 3: a higher win rate, and what every indicator is worth (29 December 2026)
 
+> **Corrected on 1 January 2027.** Gold, currency and index prices in this section were stamped one hour late in summer. Measured again with right times and
+> nothing else changed, Smart breakout gives 1,133 trades, 65.6% won, +0.083 R (+0.033 to +0.137). The numbers below are the old ones. See
+> [RESEARCH_4.md](RESEARCH_4.md) for version 4.
+
 The plan, the frozen rules and the log, written before each result was seen, are in [RESEARCH_3.md](RESEARCH_3.md).
 
 **Data.** Spot gold in 5-minute candles from March 2009 to 13 November 2026 (HistData), Bitcoin and Ether from 2018 (Binance), and eight other

@@ -1,0 +1,16 @@
+import sys; sys.path[:0]=['.','../r4']
+from ev4 import *; d=np.load('../r4/P_brk.npz'); Y,M=d['Y'],d['M']; E=list(EX4); R={e:Y[:,6+k] for k,e in enumerate(E)}
+L=lambda p:np.log(p/(1-p)); P={'old':d['old_10_logistic'],'tree':d['trees_no_indicators'],'tree+ind':d['trees_all']}
+P['mix']=1/(1+np.exp(-(L(P['old'])+L(P['tree']))/2)); P['mix3']=1/(1+np.exp(-(L(P['old'])+L(P['tree'])+L(P['tree+ind']))/3)); P['both']=np.minimum(P['old'],P['tree'])
+ok=np.isfinite(P['old'])&(Y[:,3]>=60); yr=(Y[:,0]/31556952000+1970).astype(int); G={'gold':M=='XAUUSD','crypto':np.isin(M,CRY),'others':(M!='XAUUSD')&~np.isin(M,CRY)}
+from sklearn.metrics import roc_auc_score
+for k,p in P.items():
+    print(k,'AUC by group',{g:round(roc_auc_score(R['t0.5'][z&ok]>0,p[z&ok]),4) for g,z in G.items()})
+    for share in (.10,.03):
+        for g,z in G.items():
+            z=z&ok; t=np.quantile(p[z],1-share); u=z&(p>=t); ys=[(y,np.mean(R['t0.5'][u&(yr==y)])) for y in range(2013,2022) if (u&(yr==y)).sum()>=15]
+            print(f"   {share:.0%} {g:7} p>={t:.3f} n{u.sum():6} t.25 {np.mean(R['t0.25'][u]>0):.0%}{np.mean(R['t0.25'][u]):+.3f} t.33 {np.mean(R['t0.33'][u]>0):.0%}{np.mean(R['t0.33'][u]):+.3f} t.5 {np.mean(R['t0.5'][u]>0):.0%}{np.mean(R['t0.5'][u]):+.3f} t1 {np.mean(R['t1.0'][u]>0):.0%}{np.mean(R['t1.0'][u]):+.3f} h5 {np.nanmean(R['half5'][u]):+.3f} | years>0 {sum(v>0 for _,v in ys)}/{len(ys)}")
+# is "said" true?
+p=P['mix']
+for lo,hi in zip((.5,.6,.65,.7,.75,.8),(.6,.65,.7,.75,.8,1)):
+    print(f"mix says {lo:.2f}-{hi:.2f}",{g:(int(u.sum()),f"{np.mean(R['t0.5'][u]>0):.0%}") for g,z in G.items() if (u:=z&ok&(p>=lo)&(p<hi)).sum()>20})

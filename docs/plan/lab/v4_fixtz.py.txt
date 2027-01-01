@@ -1,0 +1,12 @@
+import numpy as np,pandas as pd,shutil,os
+from pathlib import Path
+Path('../r3/m5_wrong').mkdir(exist_ok=True); news=pd.read_pickle('news.pkl'); news=news[news.Event.isin(['Non-Farm Employment Change','CPI m/m','Core CPI m/m'])].drop_duplicates('ms').ms.values
+def fix(p,keep):
+    if 'USDT' in p.name or (keep/p.name).exists(): return
+    shutil.copy(p,keep/p.name); x=np.load(p); h=np.unique(x[:,0]//3600000); wrong=pd.to_datetime(h*3600000,unit='ms',utc=True)  # file hour + 5
+    local=(wrong-pd.Timedelta(hours=5)).tz_localize(None); real=local.tz_localize('America/New_York',ambiguous=False,nonexistent='shift_forward').tz_convert('UTC')
+    d=((real-wrong).total_seconds().values*1000).astype(np.int64); x[:,0]+=d[np.searchsorted(h,x[:,0]//3600000)]; x=x[np.unique(x[:,0],return_index=True)[1]]; np.save(p,x)
+    T=x[:,0]; R=(x[:,2]-x[:,3])/x[:,4]; q=news[news>T[0]]; g=lambda o:1e4*np.median(R[np.clip(np.searchsorted(T,q+o*60000),0,len(T)-1)]); print(p.name,len(x),'change h',np.unique(d/3600000),{o:round(float(g(o)),1) for o in (-60,-5,0,60)})
+for p in sorted(Path('../r3/m5').glob('*.npy')): fix(p,Path('../r3/m5_wrong'))
+Path('unseen_wrong').mkdir(exist_ok=True)
+for p in sorted(Path('unseen').glob('*.npy')): fix(p,Path('unseen_wrong'))

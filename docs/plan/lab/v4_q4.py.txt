@@ -1,0 +1,24 @@
+"""How far gold moves around US news, and whether the surprise tells the direction."""
+import pandas as pd,numpy as np,re,json
+u=pd.read_pickle('../r4/news.pkl'); D={m:np.load(f'm5/{m}.npy') for m in ('XAUUSD','BTCUSDT')}
+def num(x):
+    if not isinstance(x,str): return np.nan
+    q=re.match(r'^[<>]?\s*(-?[\d.,]+)\s*([%KMBT]?)',x.strip()); 
+    return np.nan if not q else float(q[1].replace(',',''))*{'K':1e3,'M':1e6,'B':1e9,'T':1e12}.get(q[2],1)
+for c in ('Actual','Forecast','Previous'): u[c[0]]=u[c].map(num)
+u['s']=u.A-u.F
+def prices(m,ms,o):
+    x=D[m]; k=np.searchsorted(x[:,0],ms+o*60000,side='right')-1; return x[k,4] if o<0 else np.where(x[np.minimum(k,len(x)-1),0]==ms+o*60000,x[np.minimum(k,len(x)-1),1],x[k,4])
+def at(m,ms,o): # close of the last 5m candle that ended by then
+    x=D[m]; k=np.searchsorted(x[:,0]+300000,ms+o*60000,side='right')-1; return x[np.maximum(k,0),4]
+def reach(m,ms,a,b):
+    x=D[m]; i=np.searchsorted(x[:,0],ms+a*60000); j=np.searchsorted(x[:,0],ms+b*60000); p=at(m,ms,a); return np.array([max(x[i_:j_,2].max()/p_-1,1-x[i_:j_,3].min()/p_) if j_>i_ else np.nan for i_,j_,p_ in zip(i,j,p)])
+out=[]
+E=u[u.ms>D['XAUUSD'][0,0]+30*86400000].groupby('Event').filter(lambda g:len(g)>=60)
+for e,g in E.groupby('Event'):
+    ms=g.drop_duplicates('ms').ms.values; ms=ms[ms<D['XAUUSD'][-1,0]-864e5]; a=reach('XAUUSD',ms,0,30); base=np.nanmedian(np.column_stack([reach('XAUUSD',ms+d*86400000,0,30) for d in (-7,7,-14,14)]),1); q=dict(event=e,impact=g.Impact.iloc[-1].split()[0],n=len(ms),move=np.nanmedian(a)*100,usual=np.nanmedian(base)*100); q['times']=q['move']/q['usual']
+    h=g.drop_duplicates('ms'); h=h[h.s.notna()&(h.s!=0)&(h.ms<D['XAUUSD'][-1,0]-864e5)]; 
+    if len(h)>=50:
+        r30=np.log(at('XAUUSD',h.ms.values,30)/at('XAUUSD',h.ms.values,0)); later=np.log(at('XAUUSD',h.ms.values,240)/at('XAUUSD',h.ms.values,30)); d=-np.sign(h.s.values); q|=dict(first=np.mean(d*r30>0),nfirst=len(h),follow=np.mean(np.sign(r30)*later>0),follow_bp=1e4*np.mean(np.sign(r30)*later))
+    out.append(q)
+o=pd.DataFrame(out).sort_values('times',ascending=False); print(o.head(40).round(3).to_string()); o.to_json('../r4/news_moves.json',orient='records')

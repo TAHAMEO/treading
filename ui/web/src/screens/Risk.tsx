@@ -39,7 +39,7 @@ function AtStake({ d }: { d: Risk }) {
 function Jumps({ d }: { d: Risk }) {
   return (
     <Panel title="If price jumps over your stops" help="gaps">
-      {d.positions.length === 0 ? <p className="small muted">With open trades, this shows what a sudden jump of 1% to 10% would cost. Stops cannot help then, so keep the size small before weekends and big news.</p> : <table className="slim"><thead><tr><th>Jump against all trades</th><th className="right">Loss, USD</th><th className="right">Of the account</th></tr></thead><tbody>{d.gaps.map((g) => <tr key={g.move_pct}><td className="num">{g.move_pct}%</td><td className="right num">{money(-g.loss)}</td><td className="right num">{share(g.share, 1)}</td></tr>)}</tbody></table>}
+      {d.positions.length === 0 ? <p className="small muted">With open trades, this shows what a sudden jump of 1% to 10% would cost. Stops cannot help then, so keep the size small before weekends and big news.</p> : <div className="table-wrap"><table className="slim"><thead><tr><th>Jump against all trades</th><th className="right">Loss, USD</th><th className="right">Of the account</th></tr></thead><tbody>{d.gaps.map((g) => <tr key={g.move_pct}><td className="num">{g.move_pct}%</td><td className="right num">{money(-g.loss)}</td><td className="right num">{share(g.share, 1)}</td></tr>)}</tbody></table></div>}
     </Panel>
   );
 }

@@ -1,0 +1,6 @@
+import sys; sys.path[:0]=['<repo>','<repo>/scripts']; from long_check import *; from marketmind.research import prediction as P; import time
+S=sys.argv[1]; want={('1','XAUUSD'):[(1551895200000, 0.494613038), (1574172000000, 0.445589333), (1596632400000, 0.581369526)],('1','BTCUSDT'):[(1644595200000, 0.479531671), (1658995200000, 0.562076403), (1673395200000, 0.501122194)],('4','ETHUSDT'):[(1644595200000, 0.526408714), (1658995200000, 0.54938315), (1673395200000, 0.490862466)]}
+for (hz,m),rowsw in want.items():
+    r=np.load(f'{S}/r3/m5/{m}.npy'); r=r[(r[:,0]>=at(2017 if m=='XAUUSD' else 2020))&(r[:,0]<at(2024))]; fr={f:to_series(candles(r,f)) for f in FRAMES}; s=fr['1h']; X=P._rows(s,fr,P.usual_size(s.close)); p=P.trees.chance(P.model()['horizons'][hz]['up'],X); k=np.searchsorted(s.ts+3600000,[q[0] for q in rowsw]); print(hz,m,p[k],[q[1] for q in rowsw])
+    if m!='XAUUSD':
+        t=time.time(); g=P.predict(s.cut(len(s)),fr,m[:3]); print(round(time.time()-t,2),[(h['hours'],h['up'],h['live']['moments'],h['live'].get('right'),h['live']['inside_most'],h['live']['inside_half']) for h in g['horizons']])

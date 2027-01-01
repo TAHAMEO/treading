@@ -23,6 +23,7 @@ def read(f):
     a=np.genfromtxt(io.BytesIO(z.read(n).replace(b' ',b';')),delimiter=';',usecols=range(6))
     d=a[:,0].astype(int); hm=a[:,1].astype(int)
     days=np.array([f"{x//10000}-{x//100%100:02}-{x%100:02}" for x in np.unique(d)],dtype='datetime64[ms]').astype(np.int64)
+    # CORRECTED 1 Jan 2027: the file times are New York local time, so summer needs +240 minutes. See v4_tz and v4_fixtz. The line below is as it ran.
     ts=days[np.unique(d,return_inverse=True)[1]]+(hm//10000*60+hm//100%100+300)*60000   # EST without daylight saving = UTC-5
     return np.column_stack([ts,a[:,2:6]])
 for p in (sys.argv[1:] or MK):

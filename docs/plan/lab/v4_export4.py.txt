@@ -1,0 +1,19 @@
+import sys; sys.path[:0]=['.','../r4']
+from fit4 import *; import json
+F=pickle.load(open('../r4/frozen.pkl','rb')); out={"learned_from":{"markets":11,"until":{"gold and currencies":2019,"crypto":2022}},"names":[NAMES[i] for i in ship],"logistic_names":OLD}
+g=lambda a:[float(f"{v:.12g}") for v in a]
+for fam,(a,b,n) in F.items():
+    im,sc,lr=a[0],a[1],a[2]; T=b.booster_.dump_model()["tree_info"]; f=[];t=[];l=[];r=[];d=[];v=[];root=[]
+    def walk(x):
+        k=len(f); f.append(-1);t.append(0.);l.append(-1);r.append(-1);d.append(0);v.append(0.)
+        if "leaf_value" in x: v[k]=x["leaf_value"]; return k
+        assert x["decision_type"]=="<=" and x["missing_type"] in ("NaN","None"),x["missing_type"]
+        f[k]=x["split_feature"];t[k]=x["threshold"];d[k]=int(x["default_left"]) if x["missing_type"]=="NaN" else int(0<=x["threshold"]); l[k]=walk(x["left_child"]);r[k]=walk(x["right_child"]); return k
+    for q in T: root.append(walk(q["tree_structure"]))
+    out[fam]={"examples":n,"logistic":{"median":g(im.statistics_),"mean":g(sc.mean_),"scale":g(sc.scale_),"weights":g(lr.coef_[0]),"intercept":float(lr.intercept_[0])},"trees":{"root":root,"feature":f,"threshold":[float(f"{q:.12g}") for q in t],"left":l,"right":r,"missing_left":d,"value":[float(f"{q:.9g}") for q in v]}}
+json.dump(out,open('<repo>/marketmind/strategy/high_win.json','w'),separators=(',',':')); print(out['names'],len(f))
+# check rows for the app's tests
+X,Y=table('XAUUSD','brk'); k=np.random.default_rng(5).choice(len(X),40,False); z={}
+for fam in ('brk','dip'):
+    X,Y=table('XAUUSD',fam); k=np.sort(np.random.default_rng(5).choice(len(X),12,False)); a,b=say(F[fam],X[k]); z[fam]={"rows":[[None if not np.isfinite(q) else round(float(q),6) for q in row[ship]] for row in X[k]],"logistic":a.tolist(),"trees":b.tolist()}
+json.dump(z,open('../r4/check4.json','w'))

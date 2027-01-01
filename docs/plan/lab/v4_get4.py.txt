@@ -1,0 +1,36 @@
+"""HistData: one request at a time, one file per market and year (2026: per month). Saves 5-minute UTC candles."""
+import httpx,re,io,zipfile,time,sys,numpy as np
+from pathlib import Path
+from datetime import datetime,timezone
+Z=Path('zip'); H='https://www.histdata.com'
+MK=dict(NSXUSD=2011,USDCAD=2009,USDCHF=2009,NZDUSD=2009,XAUUSD=2026)
+c=httpx.Client(timeout=60,follow_redirects=True)
+def one(p,y,m=None):
+    f=Z/f"{p}_{y}{'' if m is None else f'{m:02}'}.zip"
+    if f.exists(): return f
+    u=f"{H}/download-free-forex-historical-data/?/ascii/1-minute-bar-quotes/{p.lower()}/{y}"+(f"/{m}" if m else "")
+    for k in range(3):
+        try:
+            t=c.get(u).text; form=t[t.find('id="file_down"'):]; d=dict(re.findall(r'name="(\w+)" id="\w+" value="([^"]*)"',form[:900]))
+            if not d.get('tk'): return None
+            r=c.post(H+'/get.php',data=d,headers={'Referer':u})
+            if r.content[:2]==b'PK': f.write_bytes(r.content); time.sleep(.7); return f
+            print('bad',p,y,m,r.status_code,r.content[:60],flush=True)
+        except Exception as e: print('err',p,y,m,repr(e)[:80],flush=True)
+        time.sleep(5)
+def read(f):
+    z=zipfile.ZipFile(f); n=[x for x in z.namelist() if x.endswith('.csv')][0]; out=[]
+    a=np.genfromtxt(io.BytesIO(z.read(n).replace(b' ',b';')),delimiter=';',usecols=range(6))
+    d=a[:,0].astype(int); hm=a[:,1].astype(int)
+    days=np.array([f"{x//10000}-{x//100%100:02}-{x%100:02}" for x in np.unique(d)],dtype='datetime64[ms]').astype(np.int64)
+    # CORRECTED 1 Jan 2027: the file times are New York local time, so summer needs +240 minutes. See v4_tz and v4_fixtz. The line below is as it ran.
+    ts=days[np.unique(d,return_inverse=True)[1]]+(hm//10000*60+hm//100%100+300)*60000   # EST without daylight saving = UTC-5
+    return np.column_stack([ts,a[:,2:6]])
+for p in (sys.argv[1:] or MK):
+    fs=[one(p,y) for y in range(MK[p],2026)]+[one(p,2026,m) for m in range(1,13)]
+    fs=[f for f in fs if f]
+    if not fs: print(p,'nothing',flush=True); continue
+    x=np.concatenate([read(f) for f in fs]); x=x[np.unique(x[:,0],return_index=True)[1]]
+    k=(x[:,0]//300000).astype(np.int64); e=np.r_[0,np.flatnonzero(np.diff(k))+1]; last=np.r_[e[1:]-1,len(x)-1]
+    o=np.column_stack([k[e]*300000,x[e,1],np.maximum.reduceat(x[:,2],e),np.minimum.reduceat(x[:,3],e),x[last,4],np.diff(np.r_[e,len(x)])])
+    np.save(f"../r4/unseen/{p}.npy",o); print(p,len(fs),'files',len(o),'rows',datetime.fromtimestamp(o[0,0]/1000,timezone.utc).date(),datetime.fromtimestamp(o[-1,0]/1000,timezone.utc).date(),flush=True)

@@ -1,0 +1,24 @@
+import httpx,io,zipfile,time,numpy as np
+from datetime import datetime,timezone
+from pathlib import Path
+OUT=Path('../r4/fresh'); ms=lambda *a:int(datetime(*a,tzinfo=timezone.utc).timestamp()*1000)
+c=httpx.Client(timeout=30)
+for p in ('BTCUSDT','ETHUSDT'):
+    rows=[]
+    for d in ('2026-12-29','2026-12-30','2026-12-31'):
+        r=c.get(f"https://data.binance.vision/data/spot/daily/klines/{p}/5m/{p}-5m-{d}.zip")
+        if r.status_code==404: print(p,d,'not published'); continue
+        z=zipfile.ZipFile(io.BytesIO(r.content)); L=[x.split(',') for x in z.read(z.namelist()[0]).decode().splitlines()]
+        rows+=[((t//1000 if t>1e14 else t),*map(float,x[1:6]),float(x[9])) for x in L if x[0].isdigit() for t in [int(x[0])]]
+    x=np.concatenate([np.load(f'fresh/{p}.npy'),np.array(rows)]); x=x[np.unique(x[:,0],return_index=True)[1]]; np.save(OUT/f'{p}.npy',x); print(p,datetime.fromtimestamp(x[-1,0]/1000,timezone.utc),np.diff(x[-12000:,0]).max()/6e4)
+rows=[];after=ms(2027,1,1)
+while after>ms(2026,11,2):
+    r=c.get("https://www.okx.com/api/v5/market/history-candles",params=dict(instId="XAU-USDT-SWAP",bar="5m",limit=100,after=after)).json()
+    if r.get('code')!='0': print(r); time.sleep(1); continue
+    q=r['data']; rows+=[(int(x[0]),*map(float,x[1:5]),float(x[5])) for x in q]; after=int(q[-1][0]); time.sleep(.11)
+n=np.array(rows); n=n[np.unique(n[:,0],return_index=True)[1]]; old=np.load('m5/XAUUSD.npy')
+_,a,b=np.intersect1d(old[:,0],n[:,0],return_indices=True); k=np.median(old[a,4]/n[b,4]); print('scale',k,'corr',np.corrcoef(np.diff(np.log(old[a,4])),np.diff(np.log(n[b,4])))[0,1])
+new=n[n[:,0]>old[-1,0]].copy(); new[:,1:5]*=k
+t=[datetime.fromtimestamp(x/1000,timezone.utc) for x in new[:,0]]
+ok=np.array([not(x.weekday()==5 or (x.weekday()==4 and x.hour>=22) or (x.weekday()==6 and x.hour<23) or x.hour==22 or (x.month==12 and x.day==25)) for x in t]); new=new[ok]
+np.save(OUT/'XAUUSD.npy',np.concatenate([old,new[:,:old.shape[1]]])); print('gold new',len(new))

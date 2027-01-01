@@ -1,0 +1,3 @@
+import pandas as pd,numpy as np,re
+g=pd.read_parquet('../r4/news/gold.parquet',columns=['published_date','news_headline','news_excerpt','news_source','news_url']).drop_duplicates('news_url'); print(len(g)); print(g.published_date.head(3).tolist(), g.published_date.str.len().value_counts().head(3).to_dict()); print(g.news_source.value_counts().head(8).to_dict()); print(g.news_headline.sample(25,random_state=3).to_string())
+print(g.published_date.str[:4].value_counts().sort_index().to_dict())

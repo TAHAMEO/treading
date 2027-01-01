@@ -1,0 +1,7 @@
+from lock4 import *
+F=pickle.load(open('../r4/frozen.pkl','rb'))
+for tf in ('1h','4h'):
+    a=np.load(f'../r4/app_{tf}.npy'); 
+    for fam,dip in (('brk',0),('dip',1)):
+        X,Y=table('XAUUSD',fam); z=(Y[:,3]==TF[tf])&(Y[:,0]>=at(2020)); A,B=say(F[fam],X[z]); p=mix(A,B) if fam=='brk' else B; L=sorted(zip(Y[z,0],Y[z,1],p)); G=sorted((r[0],r[1],r[3]) for r in a if r[2]==dip and r[0]>=at(2020))
+        print(tf,fam,len(L),len(G),'same signals',sorted(set(x[:2] for x in L))==sorted(set(x[:2] for x in G)), 'max diff',max(abs(x[2]-y[2]) for x,y in zip(L,G)) if len(L)==len(G) else None, 'median',np.median([abs(x[2]-y[2]) for x,y in zip(L,G)]))

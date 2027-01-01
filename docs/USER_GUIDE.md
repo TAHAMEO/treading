@@ -19,30 +19,35 @@
 
 हर panel पर छोटा **?** है। उसे दबाओ तो वह panel आसान शब्दों में समझा देता है।
 
-## 3. नौ screens
+## 3. 14 screens, चार हिस्सों में
 
-| Screen | क्या मिलता है |
-|---|---|
-| Home | सारे markets, अगला breakout कितना पास है, आज price कितना चल सकता है, alerts, position size |
-| Chart | Live candles, trade कहाँ लेनी है (entry, stop, आधा कहाँ बंद होगा), पुरानी trades, कोई भी indicator, और Replay |
-| **Indicators** | 9 timeframes एक साथ, और 20 indicators में से हर एक का नतीजा: कितने % जीता, कितना कमाया या गँवाया |
-| Order flow | कौन ख़रीद रहा है, कौन बेच रहा है, बड़े orders कहाँ हैं |
-| Setups | मौका है या नहीं, और 18 safety checks |
-| Paper trading | नकली पैसे की trades, कौन सा idea कमा रहा है, journal |
-| Research | हर idea सालों के data पर, costs काटकर; और एक अच्छा या बुरा साल कैसा दिख सकता है |
-| Records | तुम्हारे असली trades और investments की diary |
-| Settings | Limits, कौन सा idea चले, gold का खर्च, Claude, MT5, theme |
+| हिस्सा | Screen | क्या मिलता है |
+|---|---|---|
+| **Look** | Home | चार सवालों के जवाब एक नज़र में: कुछ करना है? बड़ी news पास है? Price कहाँ जा सकता है? आज और कितना गँवा सकते हो? |
+| | Chart | Live candles, trade कहाँ लेनी है (entry, stop, कहाँ बंद होगी), कोई भी indicator, और Replay |
+| | **News** | App खुद calendar और headlines पढ़ती है: अगली बड़ी news कब, gold आमतौर पर कितना हिलता है, और हर headline अच्छी है या बुरी और क्यों |
+| | **Prediction** | अगले 1, 4 और 24 घंटे में price किस range में रह सकता है, और वह अंदाज़ा पहले कितनी बार सही निकला |
+| | Indicators | 9 timeframes एक साथ, और 40 indicators में से हर एक का नतीजा |
+| | Order flow | कौन ख़रीद रहा है, कौन बेच रहा है, बड़े orders कहाँ हैं |
+| **Trade on paper** | Setups | मौका है या नहीं, और 19 safety checks |
+| | Paper trading | नकली पैसे की trades, कौन सा idea कमा रहा है, journal |
+| | **Risk** | कितना stake पर है, एक बुरा दिन कितना ले सकता है, position size, और हर idea को बचने के लिए कितनी जीत चाहिए |
+| **Learn** | Research | हर idea सालों के data पर, और 90% जीत की असली क़ीमत |
+| | **My trades** | Exness, MT5 या Binance की अपनी file लाओ: app बताएगी कौन सी आदत सबसे ज़्यादा पैसा खा रही है |
+| | Records | तुम्हारी diary |
+| **App** | **Connections** | Claude, Exness / MT5 और Binance, तीनों यहाँ |
+| | Settings | Limits, कौन सा idea चले, gold का खर्च, theme |
 
 ### Trade plan कैसे पढ़ें
 
 1. **Chart** खोलो और ऊपर **1h, 2h, 3h या 4h** चुनो। हर timeframe के पास तीर है: price अपने average से ऊपर है या नीचे।
 2. दाईं तरफ़ idea चुनो। शुरुआत **Smart breakout** से करो।
-3. लाल डिब्बा = जितना risk है। हरा डिब्बा = जहाँ आधी trade मुनाफ़े में बंद होगी (**Take half**)। उसके बाद stop entry पर आ जाता है और बाकी आधी trade price के साथ चलती है।
+3. लाल डिब्बा = जितना risk है। हरा डिब्बा = जहाँ मुनाफ़ा लिया जाएगा। Smart breakout वहाँ आधी trade बंद करता है (**Take half**), stop entry पर लाता है, और बाकी आधी price के साथ चलती है। High win rate वहाँ पूरी trade बंद करता है।
 4. **Buy above / Sell below**: candle इस price के पार **बंद** हो, तभी बात बनती है।
 5. **Score**: app हर breakout को करीब 3,80,000 पुराने breakouts से मिलाकर number देती है। **62% से कम** हो तो trade नहीं लेती। नीचे कारण भी लिखे होते हैं।
 6. **Trade it on paper by itself** चालू करोगे तो app नकली पैसे से खुद trade लेगी। Bitcoin और Ether के लिए Settings में **Crypto paper trading** भी चालू करो।
 
-**Gold के लिए ज़रूरी:** OKX की fees पर दोनों ideas gold में घाटे में रहे। Broker का खर्च कम होता है। **Settings → Gold costs → Gold broker** चुनो, तभी app gold में खुद paper trade लेगी।
+**Gold के लिए ज़रूरी:** OKX की fees पर ideas gold में कुछ नहीं कमा पाए। Broker का खर्च कम होता है। **Settings → Gold costs → Gold broker** चुनो, तभी app gold में खुद paper trade लेगी।
 
 ### Indicators screen कैसे पढ़ें
 
@@ -51,39 +56,54 @@
 3. किसी भी खाने को दबाओ: दाईं तरफ़ समझाया होता है कि वह indicator क्या है, आख़िरी signal क्या था, और नतीजा क्या रहा।
 4. **Show it on the chart** दबाओ: उसकी lines और उसकी पुरानी trades live chart पर दिखेंगी।
 
-**सच बात:** 45 लाख test trades में gold पर कोई भी अकेला indicator साफ़ फ़ायदे में नहीं निकला। छोटी candles (5m, 10m) पर सबसे ज़्यादा नुकसान है, क्योंकि खर्च छोटे stop को खा जाता है।
+**सच बात:** 95 लाख test trades में gold पर कोई भी अकेला indicator साफ़ फ़ायदे में नहीं निकला। छोटी candles (5m, 10m) पर सबसे ज़्यादा नुकसान है, क्योंकि खर्च छोटे stop को खा जाता है।
 
-### दोनों ideas का सच
+### तीनों ideas का सच
 
-| | Smart breakout | Trend follow |
-|---|---|---|
-| जीती | 65% | 36% |
-| औसत जीत / औसत हार | +0.56 R / −0.84 R | +1.52 R / −0.65 R |
-| एक trade का औसत | +0.08 R | +0.12 R |
-| लगातार सबसे ज़्यादा हार, सारे markets मिलाकर | 6 | 15 |
-| सबसे खराब हिस्से में लगातार हार | 8 (सिर्फ़ Gold) | 16 (Bitcoin और Ether) |
+| | Smart breakout | High win rate | Trend follow |
+|---|---|---|---|
+| जीती | 66% | **72%** | 35% |
+| बराबरी के लिए कितनी जीत चाहिए | 60% | 69% | 29% |
+| एक trade का औसत | **+0.08 R** | +0.05 R | +0.13 R |
+| लगातार सबसे ज़्यादा हार | 6 | 6 | 17 (सिर्फ़ gold पर 18) |
+| सिर्फ़ gold पर साबित? | हाँ, थोड़े से | नहीं | नहीं |
 
-ये नतीजे उन सालों के हैं जो score ने सीखते वक्त नहीं देखे थे। फिर भी सिर्फ़ gold पर फ़ायदा अभी पक्का साबित नहीं है, और करीब हर 8 में से 1 साल घाटे का हो सकता है। **Squeeze breakout** और **Sweep and return** सालों में घाटे में रहे; वे सिर्फ़ सीखने के लिए हैं। इसलिए अभी सिर्फ़ paper पर चलाओ।
+**70, 80 या 90% जीत?** 72% मिल गया, वही **High win rate** है। 80% पर मुनाफ़ा साबित नहीं हुआ, और 89% पर औसत trade **घाटे में** थी: हर जीत इतनी छोटी हो जाती है कि एक हार सब खा जाती है। **Research → Why not 90% wins?** में पूरी table है।
 
-## 4. रोज़ का एक काम
+ये नतीजे उन सालों के हैं जो score ने सीखते वक्त नहीं देखे थे। 12 नए markets पर High win rate पक्का साबित नहीं हुआ। करीब हर 10 में से 1 साल घाटे का हो सकता है। **Squeeze breakout** और **Sweep and return** फिर से जाँचे, फिर भी घाटे में रहे; वे सिर्फ़ सीखने के लिए हैं। इसलिए अभी सिर्फ़ paper पर चलाओ।
 
-Live market पर paper trade से पहले किसी भी economic calendar में बड़ी news देखो, उसे Home पर **News** में डालो, फिर **I checked today's calendar** दबाओ। जब तक यह नहीं करोगे, नई live paper trade नहीं खुलेगी।
+## 4. News और Prediction
+
+**News अब app खुद पढ़ती है।** हर हफ्ते का economic calendar अपने-आप आता है, और बड़ी US news से 30 मिनट पहले और बाद नई paper trade नहीं खुलती। अगर calendar न आ सके तो app बताएगी; तब खुद calendar देखकर **I checked today's calendar** दबाओ।
+
+- Headlines **आज** को समझाती हैं (70% दिनों में सही), **कल** को नहीं (55%)। इसलिए वे कभी score नहीं बदलतीं।
+- Prediction में **range** पर भरोसा कर सकते हो: 80% वाली range सच में करीब 80% बार टिकी। **दिशा** करीब सिक्का उछालने जैसी है (51 से 54%), अकेले उस पर trade मत लो।
 
 ## 5. Claude से जोड़ना (free)
 
 1. Claude Desktop install करके एक बार खोलो।
-2. MarketMind में **Settings → Connections → Connect Claude Desktop** दबाओ।
+2. MarketMind में **Connections → Connect Claude Desktop** दबाओ।
 3. Claude को पूरा बंद करके फिर खोलो।
-4. Claude से बोलो: **"connect"**। MarketMind बंद हो तो Claude उसे खुद खोल देगा, फिर live prices बताएगा।
-5. फिर पूछो: "gold में अगली trade कहाँ है?", "सारे timeframes क्या कह रहे हैं?", "RSI का नतीजा कैसा रहा?", "मेरा gold setup BLOCKED क्यों है?" या "मेरी paper trades देखो, मैं क्या गलती कर रहा हूँ?"
+4. Claude से बोलो: **"connect"**। MarketMind बंद हो तो Claude उसे खुद खोल देगा।
+5. फिर पूछो: "मुझे morning brief दो", "मेरा gold setup BLOCKED क्यों है?", "मेरी trades देखो, कौन सी आदत महँगी पड़ रही है?" या "आज कितना risk बाकी है?"
 
-यह उसी computer के Claude में चलता है जिस पर MarketMind है। Phone या website वाला Claude तुम्हारे computer तक नहीं पहुँच सकता।
+यह उसी computer के Claude में चलता है जिस पर MarketMind है। Claude app खोल सकता है और पढ़ सकता है। वह trade नहीं कर सकता और कुछ बदल नहीं सकता। जो वह पढ़ता है, वह Claude को वैसे ही जाता है जैसे तुम्हारा कोई भी message।
 
-Claude app खोल सकता है और पढ़ सकता है। वह trade नहीं कर सकता और कुछ बदल नहीं सकता। जो वह पढ़ता है, वह Claude को वैसे ही जाता है जैसे तुम्हारा कोई भी message।
+## 6. Exness, MT5 और Binance
 
-## 6. अपने broker का gold price (MT5)
+**Exness (या कोई भी MT5 broker):**
 
-**Settings → Connections** में account number, server, gold का symbol और **investor password** डालो। Main password कभी मत डालो। Trade कर सकने वाला password डालोगे तो app उसे मना कर देगी। MetaTrader 5 उसी computer पर install होना चाहिए।
+1. Exness वाला MetaTrader 5 इसी computer पर install करो और एक बार login करो।
+2. MT5 में **Tools → Options → Server → Change** से **investor password** बनाओ। वह सिर्फ़ देख सकता है।
+3. MarketMind में **Connections** खोलो, account number, server (जैसे Exness-MT5Real8) और investor password डालो। Gold का नाम (XAUUSDm) app खुद ढूँढ लेती है।
+
+Main password कभी मत डालो। Trade कर सकने वाला password app मना कर देगी।
+
+**Binance:** prices बिना key के ही दिखते हैं। अपना account देखना हो तो Binance पर ऐसी API key बनाओ जिसमें **सिर्फ़ Enable Reading** चालू हो, और उसे **Connections** में डालो। जो key trade या withdraw कर सकती है, app उसे मना कर देती है।
+
+**बिना जोड़े भी:** Exness, MT5 या Binance से trades की file download करो और **My trades** में डालो।
+
+यह हिस्सा असली Exness और Binance account के साथ अभी नहीं जाँचा गया, सिर्फ़ नकली जवाबों के साथ। पहली बार numbers अपने broker से मिलाकर देखो।
 
 ## 7. Research कैसे करें
 
@@ -111,6 +131,7 @@ Claude app खोल सकता है और पढ़ सकता है।
 ## 10. याद रखो
 
 - App असली order कहीं नहीं भेज सकती।
+- दिन में 2% या हफ्ते में 5% गँवाने पर नई paper trades रुक जाती हैं।
 - Account अपने सबसे ऊँचे स्तर से 10% गिर जाए तो नई trades रुक जाती हैं। पहले देखो क्या गड़बड़ हुई, फिर Settings में **Start again** दबाओ।
 - ELIGIBLE का मतलब "safety checks पास", "जीत पक्की" नहीं।
 - OKX का gold तुम्हारे broker के XAUUSD से अलग market है। Prices पास-पास चलते हैं, बराबर नहीं होते।

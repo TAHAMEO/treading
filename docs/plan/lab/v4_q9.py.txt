@@ -1,0 +1,17 @@
+from port import *
+B=np.load('../r4/P_brk2.npz'); D=np.load('../r4/P_dip2.npz'); pb=mix(B['old'],B['ship']); pdm=mix(D['old'],D['ship']); pd_=D['ship']; K=dict(t25=dict(tgt=.25),t33=dict(tgt=.33),t50=dict(tgt=.5),t75=dict(tgt=.75),half5=dict(part=.5,be=True,trail=3))
+MM=("XAUUSD",)+CRY
+def go(tb,td,kw,ms,which=pd_):
+    R=[]
+    for mk in ms:
+        rows=[]
+        if tb: rows.append(B['Y'][(B['M']==mk)&(pb>=tb)])
+        if td: rows.append(D['Y'][(D['M']==mk)&(which>=td)])
+        R.append(play(mk,rows,kw,END(mk)))
+    return np.concatenate([r for r in R if len(r)] or [np.zeros((0,9))])
+print('quantiles breakout',np.nanquantile(pb,[.5,.8,.9,.95]).round(3),'dip',np.nanquantile(pd_,[.5,.8,.9,.95]).round(3),'dip mix',np.nanquantile(pdm,[.5,.8,.9,.95]).round(3))
+for k,kw in K.items():
+    print('---',k)
+    for tb,td in ((.66,0),(.68,0),(.70,0),(.72,0),(0,.68),(0,.70),(0,.72),(.68,.70),(.70,.72),(.72,.72)):
+        line(f"{k} breakout>={tb} dip>={td} ALL3",go(tb,td,kw,MM))
+    for tb,td in ((.70,.72),): line(f"     gold only {tb} {td}",go(tb,td,kw,("XAUUSD",)))

@@ -1,0 +1,29 @@
+import sys; sys.path[:0]=['.','../r4']
+from port import *; from fit4 import *
+def gold(fee): COST['XAUUSD']=(0,.05,.35,.5,0) if not fee else fee
+def rows(mk,models,tb=.70,td=.72,since=0,until=1<<62):
+    out=[]
+    for fam,t in (('brk',tb),('dip',td)):
+        if t is None: continue
+        X,Y=table(mk,fam); z=(Y[:,0]>=since)&(Y[:,0]<until); X,Y=X[z],Y[z]
+        if not len(Y): continue
+        a,b=say(models[fam],X); p=mix(a,b) if fam=='brk' else b; out.append(Y[p>=t])
+    return out
+MM=("XAUUSD",)+CRY
+def rep(r,name):
+    line(name,r)
+    if len(r)>20: print("        95% range",[round(float(q),3) for q in boot(r,(.025,.975))])
+if __name__=="__main__":
+    F=pickle.load(open('../r4/frozen.pkl','rb')); sel={m:rows(m,F,since=END(m)) for m in MM}
+    for n,t in (("H80",.33),("H75",.5)):
+        R={m:play(m,sel[m],dict(tgt=t),since=END(m)) for m in MM}; allr=np.concatenate(list(R.values())); rep(allr,f"{n} MAIN")
+        rep(R['XAUUSD'],'   gold'); rep(np.concatenate([R[m] for m in CRY]),'   crypto')
+        print('   years',' '.join(f"{y}:{len(q)}/{np.mean(q[:,1]>0):.0%}/{q[:,1].mean():+.2f}" for y in range(2019,2027) if len(q:=allr[(allr[:,0]>=at(y))&(allr[:,0]<at(y+1))])))
+    print('DIAL');
+    for t in (.15,.2,.25,.33,.5,.75,1.,1.5): line(f"   target {t}",np.concatenate([play(m,sel[m],dict(tgt=t),since=END(m)) for m in MM]))
+    line("   half5",np.concatenate([play(m,sel[m],dict(part=.5,be=True,trail=3),since=END(m)) for m in MM]))
+    print('WITHOUT SCORER'); raw_={m:rows(m,F,-1,-1,since=END(m)) for m in MM}
+    for t in (.33,.5): line(f"   target {t}",np.concatenate([play(m,raw_[m],dict(tgt=t),since=END(m)) for m in MM]))
+    print('PARTS')
+    for n,a,b in (('breakouts only',.70,None),('dips only',None,.72)):
+        s={m:rows(m,F,a,b,since=END(m)) for m in MM}; [line(f"   {n} {t}",np.concatenate([play(m,s[m],dict(tgt=t),since=END(m)) for m in MM])) for t in (.33,.5)]

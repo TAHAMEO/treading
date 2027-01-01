@@ -1,0 +1,23 @@
+import sys; sys.path[:0]=['.','../r4']
+from ev4 import *; E=list(EX4); L=lambda p:np.log(p/(1-p)); BARS={}
+def mix(a,b): return 1/(1+np.exp(-(L(a)+L(b))/2))
+def getbars(mk,end=None):
+    if (mk,end) not in BARS:
+        x=rawx(mk); x=x if end is None else x[x[:,0]<end]; BARS[mk,end]={tf:(b:=bars(x,tf),atr(b[:,2],b[:,3],b[:,4])) for tf in ("1h","2h","3h","4h")}
+    return BARS[mk,end]
+def play(mk,rows,kw,end=None,stop=3.,tfs=("1h","2h","3h","4h"),since=0):
+    """rows: list of (Y rows chosen). One trade at a time per market over all candle lengths."""
+    A=[]
+    for tf in tfs:
+        b,a=getbars(mk,end)[tf]; s=np.zeros(len(b),int)
+        for Y in rows: z=(Y[:,3]==TF[tf])&(Y[:,0]>=since); s[Y[z,5].astype(int)]=Y[z,1]
+        r=run(b,a,s,stop*a,mk,**kw)
+        if len(r): A.append(np.column_stack([r,np.full(len(r),TF[tf]),r[:,0]+r[:,5]*TF[tf]*MIN]))
+    if not A: return np.zeros((0,9))
+    A=np.concatenate(A); A=A[np.lexsort((A[:,7],A[:,0]))]; out=[]; free=0
+    for r in A:
+        if r[0]>=free: out.append(r); free=r[8]
+    return np.array(out)
+def line(name,r):
+    if len(r)<8: print(f"{name:40} n{len(r)}"); return
+    x=r[:,1]; lo,hi=boot(r); mid=np.median(r[:,0]); eq=np.cumsum(x); dd=(np.maximum.accumulate(eq)-eq).max(); print(f"{name:40} n{len(x):5} won {np.mean(x>0):.1%} avg {x.mean():+.3f} [{lo:+.3f},{hi:+.3f}] total {x.sum():+.0f}R fall {dd:.0f}R halves {x[r[:,0]<mid].mean():+.3f}/{x[r[:,0]>=mid].mean():+.3f} L{x[r[:,2]>0].mean():+.2f} S{x[r[:,2]<0].mean():+.2f}")

@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { fits } from "./fits";
 
 const HOUR = 3_600_000;
 const NOW = Date.UTC(2026, 9, 14, 12);
@@ -19,11 +20,7 @@ async function open(page: Page, hash: string, answers: Record<string, object> = 
 }
 
 async function readable(page: Page) {
-  for (const width of [1440, 700]) {
-    await page.setViewportSize({ width, height: 900 });
-    expect(await page.evaluate(() => { const m = document.querySelector("main")!; return m.scrollWidth - m.clientWidth; }), `sideways scroll at ${width}`).toBeLessThanOrEqual(0);
-  }
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await fits(page, [1440, 700, 390]);
   const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
   expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(" | ")}`)).toEqual([]);
 }
@@ -157,6 +154,9 @@ test("connections: prices side by side, an account, and a key that is checked", 
   await expect(page.getByText("No stop is set")).toBeVisible();
   await readable(page);
   expect(problems).toEqual([]);
+  await page.route("**/api/connections", (r) => r.fulfill({ json: { online: true, binance: { ...binance, prices_error: "Binance could not be reached." }, mt5: { on: false, connected: false, message: "", symbol: "", exness: false, account: null } } }));
+  await page.reload();
+  await expect(page.getByText(/could not be reached\. The prices above are from/)).toBeVisible();
 });
 
 test("connections: a password or key never stays on the screen", async ({ page }) => {
@@ -171,6 +171,9 @@ test("connections: a password or key never stays on the screen", async ({ page }
   await expect(page.getByText("Saved. Checking it with Binance now.")).toBeVisible();
   expect(JSON.parse(sent)).toEqual({ key: "k".repeat(32), secret: "s".repeat(32) });
   await expect(page.getByLabel("Secret key")).toHaveValue("");
+  const message = await page.getByText("Saved. Checking it with Binance now.").boundingBox();
+  const header = await page.locator("header").first().boundingBox();
+  expect(message!.y, "a message never lies over the buttons at the top").toBeGreaterThan(header!.y + header!.height + 200);
 });
 
 test("home answers four questions and leads to each screen", async ({ page }) => {

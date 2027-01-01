@@ -1,0 +1,7 @@
+import sys; sys.path[:0]=['.','../r4']
+from ev4 import *; E=list(EX4)
+for tag in ('brk2','dip2'):
+    d=np.load(f'../r4/P_{tag}.npz'); Y,M=d['Y'],d['M']; L=lambda p:np.log(p/(1-p)); P=1/(1+np.exp(-(L(d['old'])+L(d['ship']))/2)); ok=np.isfinite(P)&(Y[:,3]>=60)
+    t=np.quantile(P[ok],.9); nx=np.searchsorted(NEWS,Y[:,0]); to=(NEWS[np.minimum(nx,len(NEWS)-1)]-Y[:,0])/3600000
+    for g,z in {'gold':M=='XAUUSD','currencies':np.isin(M,['EURUSD','GBPUSD','AUDUSD','USDJPY']),'crypto':np.isin(M,CRY)}.items():
+        print(tag,g,' | '.join(f"{n}: n{(u:=ok&z&(P>=t)&(to>=a)&(to<b)).sum()} {np.mean(Y[u,8]>0):.0%} {np.mean(Y[u,8]):+.3f}" for n,a,b in (('news within 1h',0,1),('1-4h',1,4),('4-12h',4,12),('later',12,999))))

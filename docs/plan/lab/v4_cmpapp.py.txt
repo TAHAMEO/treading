@@ -1,0 +1,13 @@
+import sys,json,time; sys.path[:0]=['<repo>','<repo>/scripts']; import numpy as np
+from dataclasses import replace
+from long_check import *; from marketmind.strategy import high_win as H
+z=json.load(open(sys.argv[1]+'/r4/check4.json'))
+for fam in z:
+    r=np.array([[np.nan if q is None else q for q in x] for x in z[fam]['rows']]); print(fam,abs(H.trees.chance(H.model()[fam]['trees'],r)-z[fam]['trees']).max(),abs(H.by_logistic(fam,r)-z[fam]['logistic']).max())
+d=np.load(sys.argv[1]+'/r4/ev/XAUUSD.npz'); X,Y=d['X'],d['Y']
+rows=np.load(sys.argv[1]+'/r3/m5/XAUUSD.npy'); rows=rows[rows[:,0]>=at(2020)-WARM_UP]; fr={f:to_series(candles(rows,f)) for f in FRAMES}
+import pickle
+for tf in ('1h','4h'):
+    ctx=replace(backtest.make_context(candles(rows,tf),tf,fr),costs=INSTRUMENTS['XAUUSD'].costs); t=time.time(); g=H.judge(ctx.s,fr,ctx.costs,ctx.timeframe_ms); print(tf,len(g),'signals',round(time.time()-t,1),'s')
+    end=ctx.s.ts+ctx.timeframe_ms; np.save(sys.argv[1]+f'/r4/app_{tf}.npy',np.array([(end[i],w,f=='dip',p) for i,w,f,p in g]))
+n=1500; t=time.time(); c={f:x.cut(len(x)) for f,x in fr.items()}; s=ctx.s; q=type(s)(*(getattr(s,k)[-n:] for k in ('ts','open','high','low','close','volume'))); H.judge(q,fr,ctx.costs,ctx.timeframe_ms); print('live size',round(time.time()-t,2))

@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { fits } from "./fits";
 
 const SCREENS = ["home", "chart", "news", "prediction", "indicators", "flow", "setups", "paper", "risk", "trades", "research", "records", "connections", "settings", "gallery"];
 
@@ -21,11 +22,7 @@ for (const theme of ["dark", "light"]) {
     test(`${s} in ${theme} works, fits and is accessible`, async ({ page }) => {
       const problems = await open(page, s, { theme });
       await page.waitForTimeout(1500);
-      for (const width of [1440, 1024, 700]) {
-        await page.setViewportSize({ width, height: 900 });
-        expect(await page.evaluate(() => { const m = document.querySelector("main")!; return m.scrollWidth - m.clientWidth; }), `sideways scroll at ${width}`).toBeLessThanOrEqual(0);
-      }
-      await page.setViewportSize({ width: 1440, height: 900 });
+      await fits(page, [1440, 1024, 700, 390]);
       const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
       expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(" | ")}`)).toEqual([]);
       expect(problems).toEqual([]);
@@ -248,14 +245,13 @@ for (const theme of ["dark", "light"]) {
     // A new screen fades in for 0.18 seconds. Colours are judged once it is fully there.
     const settled = () => page.waitForFunction(() => { for (let e = document.querySelector("main .panel"); e; e = e.parentElement) if (window.getComputedStyle(e).opacity !== "1") return false; return document.querySelector("main .panel") !== null; });
     const check = async () => (await settled(), await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(" | ")}`);
-    const fits = async () => { for (const width of [700, 1024, 1440]) { await page.setViewportSize({ width, height: 900 }); expect(await page.evaluate(() => { const m = document.querySelector("main")!; return m.scrollWidth - m.clientWidth; }), `sideways scroll at ${width}`).toBeLessThanOrEqual(0); } };
     expect(await check()).toEqual([]);
-    await fits();
+    await fits(page, [390, 700, 1024, 1440]);
     await page.getByRole("button", { name: "Home", exact: true }).click();
     await expect(page.getByText("50% of a typical full day")).toBeVisible();
     await expect(page.getByRole("img", { name: /So far today price has travelled 0.75%/ })).toBeVisible();
     expect(await check()).toEqual([]);
-    await fits();
+    await fits(page, [390, 700, 1024, 1440]);
     await page.unrouteAll({ behavior: "ignoreErrors" });
     expect(problems).toEqual([]);
   });

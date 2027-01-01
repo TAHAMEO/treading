@@ -1,0 +1,21 @@
+import sys; sys.path.insert(0,'<repo>')
+import pandas as pd,numpy as np
+from marketmind.news.tone import read,GOLD
+g=pd.read_parquet('../r4/news/gold.parquet',columns=['published_date','news_headline','news_url']).drop_duplicates('news_url').drop_duplicates(['published_date','news_headline'])
+g=g[g.news_headline.notna()]; R=[read(h) for h in g.news_headline]; g['said']=[r.said[GOLD] for r in R]; g['why']=[np.sign(sum(s for _,s in r.reasons[GOLD])) for r in R]; g['about']=[GOLD in r.about for r in R]; g['tone']=[r.tone(GOLD) for r in R]
+g['guess']=[r.guess for r in R]; print('guesses',g.guess.mean()); g=g[~g.guess]
+print('headlines',len(g),'name gold',g.about.mean().round(3),'say up/down',(g.said!=0).mean().round(3))
+x=np.load('m5/XAUUSD.npy'); d=pd.to_datetime(x[:,0],unit='ms'); s=pd.Series(x[:,4],d); day=s.groupby((s.index+pd.Timedelta(hours=2)).normalize()).last(); ret=np.log(day).diff()
+D=pd.DataFrame({'today':ret}); D['next']=D.today.shift(-1); D['next3']=sum(D.today.shift(-k) for k in (1,2,3)); D['yday']=D.today.shift(1); g['day']=pd.to_datetime(g.published_date)
+j=g.merge(D,left_on='day',right_index=True)
+q=j[j.said!=0]; print('a headline that says gold rose or fell agrees with that day:',round(np.mean(q.said*q.today>0),3),'n',len(q),'| big days >0.5%:',round(np.mean((q.said*q.today>0)[abs(q.today)>.005]),3))
+for c in ('said','why','tone'):
+    a=j[j[c]!=0].groupby('day').agg(t=(c,'mean'),n=(c,'size'),today=('today','first'),next=('next','first'),next3=('next3','first'),yday=('yday','first')); a=a[a.n>=2]
+    z=a[abs(a.t)>=.3]; sg=np.sign(z.t); print(f"{c:5} days {len(z)} same day {np.mean(sg*z.today>0):.1%} next day {np.mean(sg*z.next>0):.1%} ({1e4*np.nanmean(sg*z.next):+.1f} bp) next 3 {np.mean(sg*z.next3>0):.1%} ({1e4*np.nanmean(sg*z.next3):+.1f} bp); always up next {np.mean(z.next>0):.1%}; corr today {np.corrcoef(a.t,a.today.fillna(0))[0,1]:.2f} next {np.corrcoef(a.t,a.next.fillna(0))[0,1]:+.3f}")
+    for y in ((2017,2021),(2021,2024),(2024,2027)): w=z[(z.index.year>=y[0])&(z.index.year<y[1])]; print('     ',y,len(w),f"next {np.mean(np.sign(w.t)*w.next>0):.1%} {1e4*np.nanmean(np.sign(w.t)*w.next):+.1f} bp")
+# learned reader: words -> next day, trained to 2022, tested 2023 on
+from sklearn.feature_extraction.text import TfidfVectorizer; from sklearn.linear_model import LogisticRegression
+w=j.groupby('day').agg(text=('news_headline',' . '.join),next=('next','first'),today=('today','first')).dropna(); tr=w.index.year<2023; V=TfidfVectorizer(min_df=5,ngram_range=(1,2),sublinear_tf=True); X=V.fit_transform(w.text[tr]); 
+for target in ('today','next'):
+    m=LogisticRegression(C=.3,max_iter=500).fit(X,w[target][tr]>0); p=m.predict_proba(V.transform(w.text[~tr]))[:,1]; y=w[target][~tr]>0; print('learned reader',target,'hit',round(np.mean((p>.5)==y),3),'always up',round(y.mean(),3),'sure ones',round(np.mean(((p>.5)==y)[abs(p-.5)>.1]),3),int((abs(p-.5)>.1).sum()),'n',len(y))
+bad=j[(j.said!=0)&(j.said*j.today<-.01)].sample(12,random_state=1); print(bad[['published_date','said','today','news_headline']].to_string())

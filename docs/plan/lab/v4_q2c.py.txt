@@ -1,0 +1,35 @@
+import sys; sys.path[:0]=['.','../r4']
+from ev4 import *; import lightgbm as lgb, warnings; warnings.filterwarnings('ignore')
+from sklearn.linear_model import LogisticRegression; from sklearn.pipeline import make_pipeline; from sklearn.preprocessing import StandardScaler; from sklearn.impute import SimpleImputer; from sklearn.metrics import roc_auc_score
+MK=[p.stem for p in Path('m5').glob('*.npy') if p.stem!='PAXGUSDT']; E=list(EX4); fam=sys.argv[1].split(','); tag=sys.argv[2]
+X=[];Y=[];M=[]
+for m in MK:
+    d=np.load(f'../r4/ev/{m}.npz'); y=d['Y']; z=np.isin(y[:,4],[signals_names.index(f) for f in fam])&(y[:,0]<END(m))&(y[:,2]<END(m))&np.isfinite(y[:,6+E.index('half5')])
+    X.append(d['X'][z]); Y.append(y[z]); M.append(np.full(z.sum(),m))
+X=np.concatenate(X);Y=np.concatenate(Y);M=np.concatenate(M); X[~np.isfinite(X)]=np.nan; R={e:Y[:,6+k] for k,e in enumerate(E)}
+def weights():
+    w=1/np.sqrt(1+np.minimum(np.nan_to_num(X[:,NAMES.index('fresh')]),30))**0; w=np.ones(len(Y))
+    for m in MK: z=M==m; w[z]/=max(z.sum(),1)
+    for t in set(Y[:,3]): z=Y[:,3]==t; w[z]*=1/z.sum()*len(Y)
+    return w/w.mean()
+w=weights(); OLD=["vol_rank","break_size","range_atr","body","close_pos","cost","run","N","tf","agree"]; io=[NAMES.index(n) for n in OLD]; allc=[i for i,n in enumerate(NAMES)]; noind=[i for i,n in enumerate(NAMES) if not n.startswith('i_')]
+def logit(c): return lambda a,b,s:make_pipeline(SimpleImputer(),StandardScaler(),LogisticRegression(C=.01,max_iter=300)).fit(np.clip(a[:,c],-50,2000),b,logisticregression__sample_weight=s)
+def tree(c,**k):
+    def f(a,b,s): return lgb.LGBMClassifier(**(dict(n_estimators=250,learning_rate=.03,num_leaves=15,min_child_samples=800,subsample=.5,subsample_freq=1,colsample_bytree=.4,reg_lambda=20,verbose=-1,n_jobs=4)|k)).fit(a[:,c],b,sample_weight=s)
+    return f
+MODELS={"old 10 logistic":(logit(io),io,1),"trees no indicators":(tree(noind,n_jobs=1,n_estimators=200),noind,0)}
+y=R['t0.5']>0; res={}
+for name,(mk,c,cl) in MODELS.items():
+    P=np.full(len(Y),np.nan)
+    for yr in range(2013,2022):
+        tr=Y[:,2]<at(yr); te=(Y[:,0]>=at(yr))&(Y[:,0]<at(yr+1))
+        if te.sum()<50: continue
+        k=mk(X[tr],y[tr],w[tr]); P[te]=k.predict_proba(np.clip(X[te][:,c],-50,2000) if cl else X[te][:,c])[:,1]
+    res[name]=P; ok=np.isfinite(P); g={'all':ok,'gold':ok&(M=='XAUUSD'),'crypto':ok&np.isin(M,CRY)}
+    print(f"{name:20} AUC "+' '.join(f"{q} {roc_auc_score(y[z],P[z]):.4f}" for q,z in g.items()))
+    for share in (.10,.05,.02):
+        line=f"   best {share:.0%}: "
+        for q,z in g.items():
+            z=z&(Y[:,3]>=60); t=np.quantile(P[z],1-share); u=z&(P>=t); line+=f"| {q} n{u.sum()} t.33 {np.mean(R['t0.33'][u]>0):.0%} {np.mean(R['t0.33'][u]):+.3f} t.5 {np.mean(R['t0.5'][u]>0):.0%} {np.mean(R['t0.5'][u]):+.3f} h5 {np.nanmean(R['half5'][u]):+.3f} "
+        print(line)
+np.savez(f'../r4/P_{tag}.npz',**{k.replace(' ','_'):v for k,v in res.items()},Y=Y,M=M)

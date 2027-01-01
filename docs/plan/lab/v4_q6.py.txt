@@ -1,0 +1,26 @@
+import sys; sys.path[:0]=['.','../r4']
+from ev4 import *; import lightgbm as lgb,warnings; warnings.filterwarnings('ignore')
+MM=("XAUUSD",)+CRY; HZ=(1,4,24)
+def tab(m):
+    x=rawx(m); b=bars(x,"1h"); o,h,l,c=b[:,1],b[:,2],b[:,3],b[:,4]; end=b[:,0]+3600000; a=atr(h,l,c); G=feats(x,end); r=np.diff(np.log(c),prepend=np.log(c[0]))
+    v=np.zeros(len(r)); s=r[:100].var()
+    for i,q in enumerate(r): s=.97*s+.03*q*q; v[i]=s
+    H=((end/3600000)%24).astype(int); wd=((end//86400000+3)%7).astype(int)
+    X=np.column_stack([G[n] for n in F[:25]]+[rank(a/c),er(c,10),er(c,40),np.sin(H/24*6.283),np.cos(H/24*6.283),wd]+[np.r_[np.zeros(n),np.log(c[n:]/c[:-n])]/np.sqrt(v*n+1e-16) for n in (1,2,4,8,24,72)]); X[~np.isfinite(X)]=np.nan
+    R={}
+    for hz in HZ:
+        y=np.full(len(c),np.nan); k=np.searchsorted(end,end+hz*3600000); ok=(k<len(c)); ok[ok]&=(end[k[ok]]==end[ok]+hz*3600000); y[ok]=np.log(c[k[ok]]/c[ok]); R[hz]=y
+    return dict(end=end,X=X,R=R,v=v,H=H,wd=wd)
+T={m:tab(m) for m in MM}
+for hz in HZ:
+    # noise size by hour of the day, learned on the search part
+    X=np.concatenate([T[m]['X'][(z:=(T[m]['end']+hz*3600000<END(m))&np.isfinite(T[m]['R'][hz]))] for m in MM]); y=np.concatenate([T[m]['R'][hz][(T[m]['end']+hz*3600000<END(m))&np.isfinite(T[m]['R'][hz])]>0 for m in MM])
+    M=lgb.LGBMClassifier(n_estimators=150,learning_rate=.02,num_leaves=15,min_child_samples=1000,subsample=.5,subsample_freq=1,colsample_bytree=.4,reg_lambda=20,verbose=-1,n_jobs=4,random_state=0).fit(X,y)
+    for m in MM:
+        t=T[m]; R=t['R'][hz]; fin=np.isfinite(R); tr=(t['end']+hz*3600000<END(m))&fin; te=(t['end']>=END(m))&fin; te&=np.arange(len(R))%hz==0
+        size=np.sqrt(t['v']*hz); z=R/size; q=np.zeros((24,4)); 
+        for hh in range(24):
+            w=tr&(t['H']==hh); q[hh]=np.quantile(z[w],(.1,.25,.75,.9)) if w.sum()>200 else np.quantile(z[tr],(.1,.25,.75,.9))
+        zz=z[te]; Q=q[t['H'][te]]; p=M.predict_proba(t['X'][te])[:,1]; up=R[te]>0; base=(R[tr]>0).mean(); sure=abs(p-.5)>=np.quantile(abs(p-.5),.9); common=base>.5
+        hit=(p>.5)==up; se=1.96*np.sqrt(.25/len(up)); pnl=np.where(p>.5,1,-1)*R[te]*1e4; cost={'XAUUSD':1.5}.get(m,12)
+        print(f"{hz:2}h {m:8} n{len(up):6} right {hit.mean():.1%} (+-{se:.1%}) always {'up' if common else 'down'} {np.mean(up==common):.1%} | surest 10%: {hit[sure].mean():.1%} n{sure.sum()} move {pnl[sure].mean():+.1f}bp cost {cost} | Brier {np.mean((p-up)**2):.5f} plain {np.mean((base-up)**2):.5f} | inside 50% {np.mean((zz>Q[:,1])&(zz<Q[:,2])):.1%} 80% {np.mean((zz>Q[:,0])&(zz<Q[:,3])):.1%}")

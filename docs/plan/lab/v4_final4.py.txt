@@ -1,0 +1,10 @@
+from lock4 import *
+COINS=[m for m in NEW if m.endswith('USDT')]; FXN=['USDCAD','USDCHF','NZDUSD']; cut=lambda m: at(2022) if m.endswith('USDT') else at(2019)
+F=pickle.load(open('../r4/frozen.pkl','rb')); sel={m:rows(m,F) for m in NEW}; raw_={m:rows(m,F,-1,-1) for m in NEW}
+def sub(s,a,b): return [Y[(Y[:,0]>=a)&(Y[:,0]<b)] for Y in s]
+for part,rng in (('AFTER LEARNING YEARS',lambda m:(cut(m),1<<62)),('OLDER YEARS',lambda m:(0,cut(m)))):
+    print('==',part)
+    for n,t in (("H80",.33),("H75",.5)):
+        R={m:play(m,sub(sel[m],*rng(m)),dict(tgt=t)) for m in NEW}; W={m:play(m,sub(raw_[m],*rng(m)),dict(tgt=t)) for m in NEW}
+        for g,ms in (('all 12',NEW),('8 coins',COINS),('3 currencies',FXN),('Nasdaq',['NSXUSD'])): rep(np.concatenate([R[m] for m in ms]),f"{n} {g}"); line(f"   without scorer {g}",np.concatenate([W[m] for m in ms]))
+        print('   ',' '.join(f"{m}:{len(r)}/{np.mean(r[:,1]>0):.0%}/{r[:,1].mean():+.2f}" for m,r in R.items() if len(r)))

@@ -1,0 +1,14 @@
+import sys,numpy as np,pandas as pd,warnings; warnings.filterwarnings('ignore'); sys.path.insert(0,'<repo>')
+import pandas_ta_classic as ta
+from marketmind.features import newer as n
+from marketmind.features.volatility import Series
+x=np.load('<work>/r3/m5/XAUUSD.npy',mmap_mode='r')[-60000::12][-4000:]
+s=Series(x[:,0].astype(np.int64),*(np.array(x[:,i]) for i in (1,2,3,4)),np.array(x[:,5]))
+o,h,l,c,v=(pd.Series(getattr(s,k)) for k in ('open','high','low','close','volume'))
+def cmp(name,a,b,skip=1000):
+    a,b=np.asarray(a,float)[skip:],np.asarray(b,float)[skip:]; d=np.abs(a-b); print(f"{name:12} worst difference {np.nanmax(d):.6g}  typical size {np.nanmean(abs(b)):.5g}  share off by >1e-4: {np.mean(d>1e-4*np.nanmean(abs(b))):.3%}")
+cmp('hull',n.hull(s),ta.hma(c,55)); cmp('kama',n.kama(s),ta.kama(c,10,2,30))
+q=ta.vortex(h,l,c,14); cmp('vortex+',n.vortex(s)[0],q.iloc[:,0]); cmp('vortex-',n.vortex(s)[1],q.iloc[:,1])
+q=ta.fisher(h,l,9); cmp('fisher',n.fisher(s)[0],q.iloc[:,0])
+q=ta.squeeze(h,l,c,20,2,20,1.5,use_tr=True,lazybear=True,mamode='sma'); print(q.columns.tolist()); cmp('squeeze',n.squeeze_momentum(s)[0],q.iloc[:,0]); cmp('sq on',n.squeeze_momentum(s)[1],q.iloc[:,1])
+q=ta.qqe(c,14,5,4.236); print(q.columns.tolist()); cmp('qqe rsi',n.qqe(s)[0],q.iloc[:,1]); cmp('qqe stop',n.qqe(s)[1],q.iloc[:,0])

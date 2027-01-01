@@ -1,0 +1,22 @@
+import re,json,sys
+src=open("../r4/q6.py").read()
+src=src.replace("import lightgbm as lgb,warnings;","import lightgbm as lgb,warnings,json;").replace("for hz in HZ:\n    # noise","OUT={}\nfor hz in HZ:\n    # noise",1)
+i=src.index("    for m in MM:\n        t=T[m]; R=t['R'][hz]")
+tail='''    def dump(b):
+        f=[];t=[];l=[];r=[];d=[];v=[];root=[]
+        def walk(x):
+            k=len(f); f.append(-1);t.append(0.);l.append(-1);r.append(-1);d.append(0);v.append(0.)
+            if "leaf_value" in x: v[k]=x["leaf_value"]; return k
+            f[k]=x["split_feature"];t[k]=x["threshold"];d[k]=int(x["default_left"]) if x["missing_type"]=="NaN" else int(0<=x["threshold"]); l[k]=walk(x["left_child"]);r[k]=walk(x["right_child"]); return k
+        for q in b.dump_model()["tree_info"]: root.append(walk(q["tree_structure"]))
+        return dict(root=root,feature=f,threshold=[float(f"{q:.12g}") for q in t],left=l,right=r,missing_left=d,value=[float(f"{q:.9g}") for q in v])
+    OUT[hz]=dict(up=dump(M.booster_),range={})
+    for m in MM:
+        t=T[m]; R=t['R'][hz]; fin=np.isfinite(R); tr=(t['end']+hz*3600000<END(m))&fin; z=R/np.sqrt(t['v']*hz); q=[]
+        for hh in range(24):
+            w=tr&(t['H']==hh); q.append([round(float(a),4) for a in (np.quantile(z[w],(.1,.25,.75,.9)) if w.sum()>200 else np.quantile(z[tr],(.1,.25,.75,.9)))])
+        OUT[hz]['range'][m]=q
+        te=np.flatnonzero((t['end']>=END(m))&fin)[[1000,5000,9000]]; print(hz,m,[(int(t['end'][k]),round(float(M.predict_proba(t['X'][[k]])[0,1]),9)) for k in te])
+json.dump(OUT,open('../r4/pred.json','w'))
+'''
+exec(src[:i]+tail)

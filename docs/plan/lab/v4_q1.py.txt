@@ -1,0 +1,16 @@
+import sys; sys.path.insert(0,'.')
+from wf import *
+X,Y,m=load(); P=np.load('P.npy'); P=np.where(np.isfinite(P),P,-1); B={}
+def port(mk,thr,kw,tfs=("1h","2h","3h","4h")):
+    A=[]
+    for tf in tfs:
+        if (mk,tf) not in B: b=bars(raw(mk,0,END(mk)),tf); B[mk,tf]=(b,atr(b[:,2],b[:,3],b[:,4]))
+        r=trade(P,Y,m,mk,tf,55,thr,*B[mk,tf],**kw)
+        if len(r): A.append(r)
+    return np.concatenate(A) if A else np.zeros((0,7))
+ms=("XAUUSD",)+CRY
+for thr in (-.5,.62,.68,.72):
+    print("score >=",thr)
+    for t in (.1,.15,.2,.25,.33,.5,.75,1,1.5,2,3):
+        r=np.concatenate([port(k,thr,dict(tgt=t)) for k in ms]); g=port("XAUUSD",thr,dict(tgt=t)); x=r[:,1]; lo,hi=boot(r)
+        need=1/(1+t); print(f"  target {t:4} R n{len(x):5} won {np.mean(x>0):.1%} (coin {need:.0%}) avg {x.mean():+.3f} [{lo:+.3f},{hi:+.3f}] gold {np.mean(g[:,1]>0):.0%} {g[:,1].mean():+.3f}")

@@ -6,12 +6,14 @@ import statistics
 from datetime import UTC, datetime
 from itertools import pairwise
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import numpy as np
 import pytest
 
 from marketmind.data import binance
+from marketmind.engine import desk as desk_module
 from marketmind.features.volatility import to_series
 from marketmind.news import feeds, tone
 from marketmind.research import journal, prediction
@@ -30,7 +32,7 @@ def test_the_prediction_gives_the_kept_numbers():
     kept = json.loads(Path(__file__).with_name("frozen_prediction.json").read_text())
     for market, want in kept.items():
         got = json.loads(json.dumps(prediction.predict(frames["1h"], frames, market)))
-        assert got["made_ts"] == want["made_ts"] and len(got["horizons"]) == 3
+        assert (got["made_ts"], got["price"]) == (want["made_ts"], want["price"]) and len(got["horizons"]) == 3
         for a, b in zip(got["horizons"], want["horizons"], strict=True):
             assert (a["hours"], a["until"], a["tested"]) == (b["hours"], b["until"], b["tested"])
             for key in ("up", "low", "half_low", "half_high", "high"):
@@ -282,3 +284,81 @@ def test_the_summary_by_hand():
     ):
         assert feeds.summary([row(1)] * up + [row(-1)] * down, NOW)["word"] == word, (up, down)
     assert feeds.summary([], NOW)["share_up"] is None
+
+
+def test_the_mood_index_is_read_exactly():
+    body = {"data": [{"timestamp": "200", "value": "80", "value_classification": "Greed"},
+                     {"timestamp": "100", "value": "0", "value_classification": "Fear"}]}  # fmt: skip
+    assert feeds.parse_mood(json.dumps(body).encode()) == [(100_000, 0, "Fear"), (200_000, 80, "Greed")]
+    body["data"][0]["value"] = "101"
+    with pytest.raises(ValueError, match="range"):
+        feeds.parse_mood(json.dumps(body).encode())
+
+
+# --- how often other websites are asked ---------------------------------------------------------------------
+class Time:
+    """A clock that only moves when the app waits."""
+
+    def __init__(self, end):
+        self.now, self.end, self.sleeps = 1000.0, 1000.0 + end, []
+
+    def stand_in(self, monkeypatch):
+        real = desk_module.asyncio
+
+        async def sleep(seconds):
+            self.sleeps.append(seconds)
+            self.now += seconds
+            if self.now >= self.end:
+                raise InterruptedError
+
+        async def wait_for(waiting, seconds):
+            waiting.close()
+            await sleep(seconds)
+            raise TimeoutError
+
+        monkeypatch.setattr(
+            desk_module,
+            "asyncio",
+            SimpleNamespace(
+                sleep=sleep, wait_for=wait_for, Event=real.Event, to_thread=real.to_thread,
+                get_running_loop=lambda: SimpleNamespace(time=lambda: self.now),
+            ),
+        )  # fmt: skip
+
+
+async def test_websites_are_asked_as_seldom_as_promised(monkeypatch):
+    time, asked = Time(3 * 3600), {"calendar": [], "headlines": [], "mood": []}
+    time.stand_in(monkeypatch)
+    for name in asked:
+
+        async def read(*_, name=name):
+            asked[name].append(time.now - 1000)
+            if name == "mood" and len(asked[name]) == 1:
+                raise ValueError
+
+        monkeypatch.setattr(feeds, f"read_{name}", read)
+    desk = desk_module.Desk()
+    with pytest.raises(InterruptedError):
+        await desk.read_news(None, lambda: True)
+    assert asked["calendar"] == [0, 3600, 7200] and asked["headlines"] == [600 * k for k in range(18)]
+    assert asked["mood"] == [0, 300, 3900, 7500], "after a failure it tries again in 5 minutes"
+    assert desk.news.errors == {} and set(time.sleeps) == {5}
+
+
+async def test_the_account_is_read_every_ten_minutes_or_when_a_key_changes(monkeypatch):
+    time, read, desk = Time(1500), [], desk_module.Desk()
+    time.stand_in(monkeypatch)
+
+    async def prices(_):
+        if time.now == 1030:
+            desk.look_again()
+        return {"BTC-PERP": (1.0, 2.0)}
+
+    async def account(_):
+        read.append(time.now - 1000)
+
+    monkeypatch.setattr(binance, "prices", prices)
+    monkeypatch.setattr(desk, "read_account", account)
+    with pytest.raises(InterruptedError):
+        await desk.read_binance(None)
+    assert read == [0, 30, 630, 1230] and set(time.sleeps) == {15}

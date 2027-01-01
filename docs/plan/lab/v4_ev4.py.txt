@@ -1,0 +1,66 @@
+"""Every signal of several families as its own example: what was known when its candle closed, and how each exit ended. All years are
+saved, but anything from 2019 (crypto 2022) on is only read by the final scripts."""
+import sys,os; sys.path[:0]=['.','<repo>']
+from ml import *
+import lab
+from marketmind.features.indicators import INDICATORS
+from marketmind.features.volatility import Series
+NEW=[p.stem for p in Path('../r4/unseen').glob('*.npy') if p.stem not in('XAUUSD','BTCUSDT','ETHUSDT')]
+for k in NEW: COST.setdefault(k,(5,1e-4,1e-4,1,1) if k.endswith('USDT') else (0,2e-5,1.2e-4,.2,1) if k!='NSXUSD' else (0,3e-5,1.2e-4,.5,1))
+def rawx(m):
+    return np.load(f"../r4/unseen/{m}.npy" if m in NEW else f"m5/{m}.npy")
+TFS=("30m","1h","2h","3h","4h")
+TG=(.25,.33,.5,.75,1.,1.5,2.); EX4={**{f"t{t}":dict(tgt=t) for t in TG},"half5":dict(part=.5,be=True,trail=3),"trail":dict(trail=3)}
+IND=[i for i in INDICATORS if i!='look_alike']
+def er(c,n): d=np.abs(np.diff(c,prepend=c[0])); s=np.cumsum(d); o=np.full(len(c),np.nan); o[n:]=np.abs(c[n:]-c[:-n])/np.maximum(s[n:]-s[:-n],1e-12); return o
+def rank(q,w=250):
+    vr=np.full(len(q),np.nan); W=np.lib.stride_tricks.sliding_window_view(q,w); vr[w-1:]=np.concatenate([(W[i:i+20000]<W[i:i+20000,-1:]).mean(1) for i in range(0,len(W),20000)]); return vr
+def hold(x): at=np.maximum.accumulate(np.where(x!=0,np.arange(len(x)),0)); return x[at],np.arange(len(x))-at
+NEWS=np.load('../r4/news_ts.npy') if os.path.exists('../r4/news_ts.npy') else np.zeros(0)
+OTHERS={'XAUUSD':('EURUSD','XAGUSD','USDJPY'),'XAGUSD':('EURUSD','XAUUSD','USDJPY'),'BTCUSDT':('ETHUSDT',),'ETHUSDT':('BTCUSDT',)}
+def signals(o,h,l,c,a,day):
+    """family -> signed signals"""
+    F={}
+    for N in (20,55,120): hi,lo=prev(roll(h,N,True)),prev(roll(l,N,False)); F[f"break{N}"]=np.where(c>hi,1,np.where(c<lo,-1,0))
+    mid,s=sma(c,20),sd(c,20); up,lo=mid+2*s,mid-2*s; bw=s/c; q=rank(bw); quiet=pd_roll_min(q,5)<=.2; brk=np.where((c>up)&(prev(c)<=prev(up)),1,np.where((c<lo)&(prev(c)>=prev(lo)),-1,0)); F["squeeze"]=np.where(quiet,brk,0)
+    hi,lo=prev(roll(h,20,True)),prev(roll(l,20,False)); F["sweep"]=np.where((l<lo)&(c>lo)&(c>o),1,np.where((h>hi)&(c<hi)&(c<o),-1,0))
+    e=ema(c,200); r=rsi(c,2); F["dip"]=np.where((c>e)&(r<10)&(prev(r)>=10),1,np.where((c<e)&(r>90)&(prev(r)<=90),-1,0))
+    z=(c-mid)/s; F["stretch"]=np.where((prev(z)<-2.)&(z>=-2.),1,np.where((prev(z)>2.)&(z<=2.),-1,0))
+    return F
+def pd_roll_min(x,n): y=prev(np.nan_to_num(x,nan=1)); return roll(np.nan_to_num(y,nan=1),n,False)
+def job(m):
+    x=rawx(m); out=[]; f,sl,sp,_,rel=COST[m]; ot=[rawx(k) for k in OTHERS.get(m,())]
+    for tf in TFS:
+        b=bars(x,tf); o,h,l,c=b[:,1],b[:,2],b[:,3],b[:,4]; a=atr(h,l,c); end=b[:,0]+TF[tf]*MIN; G=feats(x,end); s=Series(b[:,0].astype(np.int64),o,h,l,c,b[:,5])
+        I=np.column_stack([hold(np.nan_to_num(INDICATORS[k].fn(s)))[0] for k in IND]).astype(np.int8)
+        vr=rank(a/c); a100=atr(h,l,c,100); w24=max(1440//TF[tf],2); hi250,lo250=roll(h,250,True),roll(l,250,False); E1,E2=er(c,10),er(c,40); d1=np.diff(np.log(c),prepend=np.log(c[0])); sig=np.sqrt(sma(d1**2,50)); skew=sma(np.nan_to_num(d1**3),100)/np.maximum(sma(d1**2,100),1e-18)**1.5
+        H=(end/3600000)%24; wd=(end//86400000+3)%7; nx=np.searchsorted(NEWS,end) if len(NEWS) else None
+        tonews=np.minimum((NEWS[np.minimum(nx,len(NEWS)-1)]-end)/3600000,72) if nx is not None else np.full(len(c),np.nan); since=np.minimum((end-NEWS[np.maximum(nx-1,0)])/3600000,72) if nx is not None else tonews
+        late=end>NEWS[-1]-72*3600000; tonews=np.where(late,np.nan,tonews); since=np.where(late,np.nan,since); cr=[]
+        for y in ot+[None]*(3-len(ot)):
+            if y is None: cr+=[np.full(len(c),np.nan)]*2; continue
+            k=np.searchsorted(y[:,0]+300000,end,side='right')-1; yc=np.where(k>=0,y[np.maximum(k,0),4],np.nan)
+            for n in (5,20): cr.append((yc/np.r_[np.full(n,np.nan),yc[:-n]]-1)/(sig*np.sqrt(n)))
+        for fam,S in signals(o,h,l,c,a,None).items():
+            S=np.where((a>0)&np.isfinite(vr),S,0); S[-1:]=0; i=np.flatnonzero(S); d=S[i]; 
+            if not len(i): continue
+            Q=[]
+            for n in F[:25]: v=G[n][i]; Q.append(v if n.startswith('adx') else v*d)
+            N=int(fam[5:]) if fam.startswith('break') else 20; hi,lo=prev(roll(h,N,True)),prev(roll(l,N,False))
+            share=((2*sl+sp)*(c[i] if rel else 1)+2*c[i]*f/1e4)/(3*a[i])
+            Q+=[vr[i],np.where(d>0,c[i]-hi[i],lo[i]-c[i])/a[i],(hi[i]-lo[i])/a[i],d*(c[i]-o[i])/a[i],np.where(d>0,c[i]-l[i],h[i]-c[i])/(h[i]-l[i]+1e-12),share,np.sin(H[i]/24*6.283),np.cos(H[i]/24*6.283),wd[i],d*(c[i]-c[np.maximum(i-5,0)])/a[i],np.full(len(i),N),np.full(len(i),TF[tf])]
+            Q+=[np.sum([d*G[f"dist_{t}"][i]>0 for t in ("30m","1h","2h","4h","1d")],0)]
+            same=I[i]*d[:,None]; Q+=[(same>0).mean(1)-(same<0).mean(1)]
+            Q+=[a[i]/a100[i],E1[i],E2[i],np.where(d>0,c[i]-lo250[i],hi250[i]-c[i])/np.maximum(hi250[i]-lo250[i],1e-12),d*(c[i]-c[np.maximum(i-w24,0)])/a[i],d*skew[i],tonews[i],since[i],hold(S)[1][np.maximum(i-1,0)],d]
+            Q+=[d*v[i] for v in cr]
+            X=np.column_stack([np.column_stack(Q),same]).astype(np.float32); Z=np.full((len(b),len(EX4)),np.nan); last=np.zeros(len(b)); sg=S.astype(int)
+            for e,kw in enumerate(EX4.values()):
+                r=run(b,a,sg,3*a,m,indep=True,**kw)
+                if len(r): k=r[:,6].astype(int); Z[k,e]=r[:,1]; last[k]=np.maximum(last[k],r[:,0]+r[:,5]*TF[tf]*MIN)
+            out.append((X,np.column_stack([end[i],d,last[i],np.full(len(i),TF[tf]),np.full(len(i),list(signals_names).index(fam)),i,Z[i]])))
+    X=np.concatenate([q[0] for q in out]); Y=np.concatenate([q[1] for q in out]); np.savez(f'../r4/ev/{m}.npz',X=X,Y=Y); print(m,X.shape,flush=True); return m
+signals_names=("break20","break55","break120","squeeze","sweep","dip","stretch")
+NAMES=F+["ind_share","vol_ratio","er10","er40","place250","day_move","skew","to_news","since_news","fresh","side"]+[f"o{i}_{n}" for i in (1,2,3) for n in (5,20)]+["i_"+k for k in IND]
+if __name__=="__main__":
+    os.makedirs('../r4/ev',exist_ok=True); M=sys.argv[1:] or [p.stem for p in Path('m5').glob('*.npy') if p.stem!='PAXGUSDT']
+    with ProcessPoolExecutor(3) as p: list(p.map(job,M))

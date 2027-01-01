@@ -1,0 +1,12 @@
+import pandas as pd,numpy as np
+u=pd.read_pickle('news.pkl'); u['ny']=u.utc.dt.tz_convert('America/New_York'); u['summer']=u.ny.map(lambda t:bool(t.dst()))
+ev=u[u.Event.isin(['Non-Farm Employment Change','CPI m/m','Core CPI m/m'])].drop_duplicates('ms')
+for m in ('XAUUSD','EURUSD','SPXUSD','GRXEUR','BTCUSDT'):
+    x=np.load(f'../r3/m5/{m}.npy'); T=x[:,0]; R=(x[:,2]-x[:,3])/x[:,4]
+    for s in (False,True):
+        q=ev[(ev.summer==s)&(ev.ms>max(T[0],1.5148e12 if m=='BTCUSDT' else 0))]; 
+        print(m,'summer' if s else 'winter',len(q),{o:round(1e4*float(np.median(R[np.clip(np.searchsorted(T,q.ms.values+o*60000),0,len(T)-1)])),1) for o in (-60,-5,0,5,55,60,65)})
+# which years / weeks between the US and the EU change
+x=np.load('../r3/m5/XAUUSD.npy'); T=x[:,0]; R=(x[:,2]-x[:,3])/x[:,4]; g=lambda ms,o:R[np.clip(np.searchsorted(T,ms+o*60000),0,len(T)-1)]
+q=ev[ev.summer&(ev.ms>T[0])]; a,b=g(q.ms.values,0),g(q.ms.values,60); print('summer, later jump larger, by year',(pd.Series(b>a).groupby(q.utc.dt.year.values).mean().round(2)).to_dict()); print('by month',(pd.Series(b>a).groupby(q.ny.dt.month.values).agg(['mean','size']).round(2)).T.to_dict())
+q=ev[~ev.summer&(ev.ms>T[0])]; a,b=g(q.ms.values,0),g(q.ms.values,60); print('winter by month',(pd.Series(b>a).groupby(q.ny.dt.month.values).agg(['mean','size']).round(2)).T.to_dict())
