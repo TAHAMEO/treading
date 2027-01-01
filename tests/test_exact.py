@@ -37,6 +37,8 @@ GOOD_MESSAGES = {
     "LEVELS_VALID": "The stop and target are on the right sides of the price.",
     # 0.1 spread + 0.2 slippage + (3000.2 + 2970) * 0.0005 fees = 3.2851, over 30.2 to the stop.
     "COST_SHARE": "Costs are 11% of the distance to the stop (limit 25%).",
+    # Win: 59.8 less 0.1 slippage and (3000.2 + 3060.1) * 0.0005 fees. Loss: 30.2 plus 0.1 and (3000.2 + 2970.1) * 0.0005.
+    "TARGET_WORTH": "A win brings 1.70 for each 1 at risk, after costs (at least 0.2).",
     "POSITION_SIZE": "Size 1502 contracts.",
     "TRADE_RISK": "Planned loss 49.99 against a limit of 50.00.",
     "DAILY_LOSS": "Today's result is +0.00. The daily loss limit is 200.00.",
@@ -63,6 +65,7 @@ BAD_MESSAGES = [
     "Price has already passed the stop or the target.",
     "Price has already passed the stop or the target.",
     "Costs are 63% of the distance to the stop (limit 25%).",
+    "A win brings 0.17 for each 1 at risk, after costs (at least 0.2).",
     "Even the smallest size would risk more than your limit.",
     "Today's loss of 200.00 reached your daily limit of 200.00.",
     "The last seven days lost 500.00 and reached your weekly limit of 500.00. Take a break.",
@@ -162,6 +165,20 @@ def test_level_edges():
     assert "LEVELS_VALID" not in failed(**cheap)
     cheap_short = {"side": Side.SHORT, "quote": Quote(D("1.5"), D("1.6"), WED), "stop": D(9), "target": D("0.5")}
     assert "LEVELS_VALID" not in failed(**cheap_short)
+
+
+def test_a_target_must_be_worth_its_risk():
+    # The broker's gold has no fees: 10 to the stop and 0.05 slippage lose 10.05. A fifth is 2.01, so 2.06 to the target.
+    gold = {"inst": GOLD, "quote": Quote(D(3000), D("3000.35"), WED), "stop": D("2990.40")}
+    assert "TARGET_WORTH" not in failed(**gold, target=D("3002.46"))
+    assert "TARGET_WORTH" in failed(**gold, target=D("3002.45"))
+    short = gold | {"side": Side.SHORT, "stop": D("3009.95")}
+    assert "TARGET_WORTH" not in failed(**short, target=D("2997.89"))
+    assert "TARGET_WORTH" in failed(**short, target=D("2997.90"))
+    near = message("TARGET_WORTH", **gold, target=D("3000.45"))
+    assert near == "The target is so near that costs would take the whole win."
+    assert message("TARGET_WORTH", target=None).startswith("There is no fixed target")
+    assert "TARGET_WORTH" not in failed(target=None)
 
 
 def test_cost_limit_is_exact():

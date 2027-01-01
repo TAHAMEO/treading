@@ -29,7 +29,7 @@
 | | **Prediction** | अगले 1, 4 और 24 घंटे में price किस range में रह सकता है, और वह अंदाज़ा पहले कितनी बार सही निकला |
 | | Indicators | 9 timeframes एक साथ, और 40 indicators में से हर एक का नतीजा |
 | | Order flow | कौन ख़रीद रहा है, कौन बेच रहा है, बड़े orders कहाँ हैं |
-| **Trade on paper** | Setups | मौका है या नहीं, और 19 safety checks |
+| **Trade on paper** | Setups | मौका है या नहीं, और 20 safety checks |
 | | Paper trading | नकली पैसे की trades, कौन सा idea कमा रहा है, journal |
 | | **Risk** | कितना stake पर है, एक बुरा दिन कितना ले सकता है, position size, और हर idea को बचने के लिए कितनी जीत चाहिए |
 | **Learn** | Research | हर idea सालों के data पर, और 90% जीत की असली क़ीमत |

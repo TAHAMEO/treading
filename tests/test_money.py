@@ -93,7 +93,7 @@ def test_everything_in_order_is_eligible():
     r = evaluate(good_input())
     assert r.verdict is Verdict.ELIGIBLE, r.primary
     assert r.primary is None and r.size and r.size.ok and r.entry == D("3000.2")
-    assert [c.order for c in r.checks] == sorted(c.order for c in r.checks) and len(r.checks) == 19
+    assert [c.order for c in r.checks] == sorted(c.order for c in r.checks) and len(r.checks) == 20
 
 
 S = Settings(news_checked_day="2025-10-15")
@@ -114,6 +114,7 @@ FAILURES = [
     ({"stop": D(3001)}, "LEVELS_VALID"),
     ({"target": D(3000)}, "LEVELS_VALID"),
     ({"stop": D(2995)}, "COST_SHARE"),
+    ({"target": D(3009)}, "TARGET_WORTH"),
     ({"equity": D("0.5"), "day_start_equity": D("0.5"), "week_start_equity": D("0.5")}, "POSITION_SIZE"),
     ({"equity": D(9_800)}, "DAILY_LOSS"),
     ({"equity": D(9_500), "day_start_equity": D(9_500)}, "WEEKLY_LOSS"),

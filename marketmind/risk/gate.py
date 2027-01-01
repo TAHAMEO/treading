@@ -14,7 +14,7 @@ from marketmind.core.clock import gold_market_open, utc_day
 from marketmind.core.instruments import Instrument
 from marketmind.core.settings import Settings
 from marketmind.core.types import Quote, Side, Verdict
-from marketmind.risk.sizing import ZERO, SizeResult, size_position
+from marketmind.risk.sizing import ZERO, SizeResult, cost_per_unit, size_position
 
 log = logging.getLogger("marketmind.gate")
 MAX_QUOTE_AGE_MS = 15_000
@@ -177,6 +177,22 @@ def _cost(g: GateInput) -> Outcome:
     return share <= limit, text
 
 
+LEAST_GAIN = Decimal("0.2")
+"""What a won trade must bring for each 1 at risk. At this number five of six trades must win just to lose nothing."""
+
+
+def _worth(g: GateInput) -> Outcome:
+    if g.target is None:
+        return True, "There is no fixed target. The trade runs as long as price does."
+    entry = expected_entry(_need_quote(g), g.side, g.inst)
+    gain = abs(g.target - entry) - cost_per_unit(entry, g.target, g.inst)
+    loss = abs(entry - g.stop) + cost_per_unit(entry, g.stop, g.inst)
+    if gain <= 0:
+        return False, "The target is so near that costs would take the whole win."
+    each = gain / loss
+    return each >= LEAST_GAIN, f"A win brings {each:.2f} for each 1 at risk, after costs (at least {LEAST_GAIN})."
+
+
 SIZE_TEXT = {
     "MIN_LOT_EXCEEDS_RISK": "Even the smallest size would risk more than your limit.",
     "MIN_LOT_EXCEEDS_LEVERAGE": "Even the smallest size would go over your leverage limit.",
@@ -261,6 +277,7 @@ CHECKS: tuple[tuple[int, str, str, Callable[[GateInput], Outcome]], ...] = (
     (90, "SETUP_CURRENT", "Setup still current", _expiry),
     (100, "LEVELS_VALID", "Stop and target", _levels),
     (110, "COST_SHARE", "Trading costs", _cost),
+    (115, "TARGET_WORTH", "Worth the risk", _worth),
     (120, "POSITION_SIZE", "Position size", _sizing),
     (130, "TRADE_RISK", "Risk on this trade", _trade_risk),
     (140, "DAILY_LOSS", "Daily loss limit", _daily),

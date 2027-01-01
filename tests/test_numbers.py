@@ -362,3 +362,27 @@ async def test_the_account_is_read_every_ten_minutes_or_when_a_key_changes(monke
     with pytest.raises(InterruptedError):
         await desk.read_binance(None)
     assert read == [0, 30, 630, 1230] and set(time.sleeps) == {15}
+
+
+async def test_when_no_paper_can_be_read_it_is_not_called_read():
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(503))) as client:
+        news = feeds.News()
+        with pytest.raises(httpx.HTTPStatusError):
+            await feeds.read_headlines(client, news, NOW)
+        assert news.headlines_ts == 0
+        with pytest.raises(ValueError, match="too long"):
+            big = httpx.MockTransport(lambda _: httpx.Response(200, content=bytes(5_000_001)))
+            await feeds.read_mood(httpx.AsyncClient(transport=big), news)
+
+
+def test_the_chance_of_a_losing_run_counts_a_hundred_trades():
+    idea = {"win_rate": 0.7, "average_win": 0.5, "average_loss": -1.0, "mean_r": 0.05, "low": 0.0, "high": 0.1, "trades": 9}
+    # Worked out trade by trade: the chance to have had k losses in a row at least once.
+    for run in report.needs(idea)["runs"]:
+        states = [1.0] + [0.0] * run["length"]
+        for _ in range(100):
+            new = [0.7 * sum(states[:-1])] + [0.3 * x for x in states[:-1]]
+            new[-1] += states[-1]
+            states = new
+        assert run["chance"] == pytest.approx(states[-1])
+    assert report.RISKS == (0.25, 0.5, 1.0, 2.0, 3.0) and desk_module.Desk().has_key is False
