@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 
-const SCREENS = ["home", "chart", "indicators", "flow", "setups", "paper", "research", "records", "settings", "gallery"];
+const SCREENS = ["home", "chart", "news", "prediction", "indicators", "flow", "setups", "paper", "risk", "trades", "research", "records", "connections", "settings", "gallery"];
 
 async function open(page: Page, hash: string, extra: object = {}) {
   const problems: string[] = [];
@@ -65,10 +65,10 @@ test("trade plan: zones, ideas, own paper trades by themselves", async ({ page }
   await plan.getByRole("button", { name: "Show 4 hours candles" }).click();
   await expect(plan.getByText("Came out ahead")).toBeVisible();
   await expect(plan.getByText("Over many years: Gold, at a broker's costs")).toBeVisible();
-  await expect(plan.getByText("64% won")).toBeVisible();
+  await expect(plan.getByText("65% won")).toBeVisible();
   await expect(plan.getByRole("img", { name: /Score \d+%, it needs 62%/ })).toBeVisible();
   await expect(page.getByTestId("price-chart")).toBeVisible();
-  for (const name of ["Squeeze breakout", "Sweep and return", "Trend follow", "Smart breakout"]) {
+  for (const name of ["Squeeze breakout", "Sweep and return", "High win rate", "Trend follow", "Smart breakout"]) {
     await plan.getByRole("button", { name }).click();
     await expect(plan.getByRole("button", { name })).toHaveAttribute("aria-pressed", "true");
     await expect(plan.getByText("On the candles of this chart")).toBeVisible();
@@ -88,11 +88,11 @@ test("trade plan: zones, ideas, own paper trades by themselves", async ({ page }
 test("indicators: read the table, open one on the chart, go back to the plan", async ({ page }) => {
   const problems = await open(page, "indicators");
   await expect(page.getByRole("region", { name: "Every timeframe at once" }).getByRole("row")).toHaveCount(10);
-  await expect(page.getByText("None of the 180 combinations came out clearly ahead on gold.")).toBeVisible();
+  await expect(page.getByText("None of the 360 combinations came out clearly ahead on gold.")).toBeVisible();
   const table = page.getByRole("region", { name: "Results of every indicator" });
-  await expect(table.locator(".heat-cell")).toHaveCount(180);
+  await expect(table.locator(".heat-cell")).toHaveCount(360);
   await page.getByRole("button", { name: "Bitcoin and Ether" }).click();
-  await expect(page.getByText("2 of 180 combinations came out clearly ahead on Bitcoin and Ether.")).toBeVisible();
+  await expect(page.getByText("2 of 360 combinations came out clearly ahead on Bitcoin and Ether.")).toBeVisible();
   await page.getByRole("button", { name: "Average result, R" }).click();
   await table.getByRole("button", { name: /^RSI 14, 1 hour:/ }).click();
   const card = page.getByRole("region", { name: "Indicator", exact: true });

@@ -334,7 +334,7 @@ def test_every_candle_length_is_in_the_table(w):  # noqa: F811
     for f in got["frames"]:
         a = w.e.analysis("DEMO-GOLD", f["timeframe"])
         s = a.context.s
-        assert f["buys"] + f["sells"] <= 20 and f["low"] <= s.close[-1] <= f["high"] and 0 <= f["place"] <= 1
+        assert f["buys"] + f["sells"] <= 40 and f["low"] <= s.close[-1] <= f["high"] and 0 <= f["place"] <= 1
         assert (
             f["trend"] == np.sign(s.close[-1] - ema(s.close, 50)[-1])
             and f["closed_ts"] == s.ts[-1] + TIMEFRAMES[f["timeframe"]]
@@ -344,7 +344,7 @@ def test_every_candle_length_is_in_the_table(w):  # noqa: F811
     assert empty["agreement"]["all"] == 0 and not any(f["ready"] for f in empty["frames"])
 
 
-# --- twenty indicators ------------------------------------------------------------------------------------
+# --- forty indicators -------------------------------------------------------------------------------------
 def walk(n=900, seed=5):
     return to_series(random_bars(n, seed, step=HOUR))
 
@@ -371,6 +371,12 @@ OUTSIDE = {
     "channel20": ((36, 19), [[3154.8, 3113.5, 3224.6, 3137.691], [3114.7, 3095.6, 3210.7, 3114.7078]]),
     "channel55": ((22, 14), [[3158.3, 3133.2, 3224.6, 3142.3887], [3114.7, 3093.2, 3189.5, 3100.9383]]),
     "engulfing": ((72, 62), []),
+    "hull": ((13, 14), [[3139.8135, 3100.0036, 3224.2568, 3128.5645]]),
+    "kama": ((36, 37), [[3129.6716, 3105.0834, 3214.4578, 3127.2956]]),
+    "vortex": ((34, 35), [[0.6123, 1.2434, 0.5762, 1.0723], [1.2924, 0.7328, 1.4572, 0.9322]]),
+    "qqe": ((20, 20), [[29.2917, 56.7995, 44.1036, 55.041], [31.7312, 49.1323, 51.0212, 54.6264]]),
+    "fisher": ((56, 56), [[-3.1391, 2.5105, -4.4305, 0.5016], [-2.7874, 2.1849, -4.0225, 0.5093]]),
+    "squeeze": ((5, 9), [[-17.6226, 2.835, -10.0591, 2.327]]),
 }  # fmt: skip
 """Buy and sell signals after candle 300, and every line at candles 500, 700 and 899
 and on average over all candles from 300 on, worked out by TA-Lib and pandas-ta.
@@ -378,7 +384,7 @@ and on average over all candles from 300 on, worked out by TA-Lib and pandas-ta.
 One change by hand: TA-Lib also sees two stochastic buys where both lines are equal, through noise in the 14th digit."""
 
 
-@pytest.mark.parametrize("name", list(ind.INDICATORS))
+@pytest.mark.parametrize("name", OUTSIDE)
 def test_an_indicator_gives_the_same_numbers_as_other_peoples_programs(name):
     s, (counts, values) = walk(), OUTSIDE[name]
     lines = list(ind.INDICATORS[name].lines(s).values())
@@ -414,7 +420,9 @@ def test_an_indicator_treats_up_and_down_alike(name):
     s = walk(700, 9)
     a, b = (np.nan_to_num(ind.INDICATORS[name].fn(x)) for x in (s, mirrored(s)))
     # A tie, or a start that must pick a side, may differ. Nothing else may.
-    start = {"parabolic": 40, "supertrend": 60}.get(name, 0)
+    start = {"parabolic": 40, "supertrend": 60, "half_trend": 30, "ut_bot": 30}.get(name, 0)
+    if name == "chandelier":
+        return  # Its published rule prefers the upper side when price is beyond both stops. See test_newer.py.
     assert (a[start:] != -b[start:]).mean() < 0.01
 
 
@@ -461,15 +469,19 @@ def test_supertrend_and_parabolic_stay_on_the_right_side_of_price():
 
 def test_years_of_candles_worked_through_in_parts_have_no_seam():
     s = walk(45_000, 9)
-    for whole, first in ((ind._cci_line(s), 19), (score.calm_rank(atr(s), s.close), score.CALM_BARS - 1)):
+    for whole, first in ((ind.cci_line(s), 19), (score.calm_rank(atr(s), s.close), score.CALM_BARS - 1)):
         assert np.isnan(whole[:first]).all()
         for end in (20_000, 20_019, 20_020, 20_250, 40_100, 40_260, 45_000):
             part = type(s)(*(getattr(s, f)[end - 600 : end] for f in ("ts", "open", "high", "low", "close", "volume")))
             if first == 19:
-                assert whole[end - 1] == pytest.approx(ind._cci_line(part)[-1])
+                assert whole[end - 1] == pytest.approx(ind.cci_line(part)[-1])
             else:
                 x = (atr(s) / s.close)[end - score.CALM_BARS : end]
                 assert whole[end - 1] == pytest.approx((x < x[-1]).mean())
+
+
+STRIPS = {"macd", "adx", "aroon", "momentum", "rsi14", "rsi2", "stochastic", "cci"}
+STRIPS |= {"vortex", "wave_trend", "qqe", "connors", "fisher", "squeeze", "look_alike"}
 
 
 @pytest.mark.parametrize("name", ind.INDICATORS)
@@ -483,17 +495,33 @@ def test_the_drawn_lines_explain_the_signals_and_never_look_ahead(name):
     if name == "engulfing":
         assert not lines
         return
-    assert (i.levels is not None) == (name in ["macd", "adx", "aroon", "momentum", "rsi14", "rsi2", "stochastic", "cci"])
+    if name == "narrow_break":
+        assert not lines
+        return
+    assert (i.levels is not None) == (name in STRIPS)
     x = list(lines.values())
-    if name in ("ema_cross", "golden_cross", "macd", "aroon"):
+    was = np.roll(x[0], 1)
+    if name in ("hull", "half_trend", "range_filter"):
+        before = np.roll(x[0], 2 if name == "hull" else 1)
+        above, below = (x[0] > before), (x[0] < before)
+        if name == "half_trend":
+            above, below = s.close > x[0], s.close < x[0]
+    elif name in ("ema_cross", "golden_cross", "macd", "aroon", "vortex", "qqe", "fisher", "wave_trend"):
         above, below = x[0] > x[1], x[0] < x[1]
     elif name == "adx":
         above, below = x[1] > x[2], x[1] < x[2]
-    elif name in ("rsi14", "rsi2", "stochastic"):
+    elif name == "chandelier":
+        return  # Price may be beyond both stops at once. The rule is checked candle by candle in test_newer.py.
+    elif name == "alligator":
+        above, below = (x[2] > x[1]) & (x[1] > x[0]), (x[2] < x[1]) & (x[1] < x[0])
+    elif name == "gap_return":
+        above, below = s.close > np.roll(x[0], 1), s.close < np.roll(x[1], 1)
+    elif name in ("day_break", "structure"):
+        above, below = s.close > x[0], s.close < x[1]
+    elif name in ("rsi14", "rsi2", "stochastic", "connors"):
         low, high = i.levels
-        was = np.roll(x[0], 1)
         above, below = (np.minimum(x[0], was) < low), (np.maximum(x[0], was) > high)
-    elif name == "momentum":
+    elif name in ("momentum", "squeeze", "look_alike"):
         above, below = x[0] > 0, x[0] < 0
     elif name == "cci":
         above, below = x[0] > 100, x[0] < -100
@@ -545,7 +573,7 @@ def test_the_indicator_page_says_what_each_one_did_and_says_now(w):  # noqa: F81
         assert r["score"]["trades"] >= len(r["trades"]) and len(r["trades"]) <= 60
     assert w.e.insight("DEMO-GOLD", "1h") is w.e.insight("DEMO-GOLD", "1h"), "worked out once per candle"
     empty = views.indicators(w.e, "BTC-PERP", "1h")
-    assert empty["rows"] == [] and empty["group"] == "crypto" and len(empty["about"]) == 20 and empty["since"] is None
+    assert empty["rows"] == [] and empty["group"] == "crypto" and len(empty["about"]) == 40 and empty["since"] is None
 
 
 def test_the_shown_signals_and_trades_are_the_ones_from_the_test(w):  # noqa: F811
@@ -654,10 +682,13 @@ def test_the_losing_runs_written_on_the_settings_screen_are_the_measured_ones():
     root = Path(__file__).resolve().parents[1]
     ideas = json.loads((root / "marketmind/research/long_check.json").read_text(encoding="utf-8"))["ideas"]
     screen = (root / "ui/web/src/screens/Settings.tsx").read_text(encoding="utf-8")
-    smart, trend = ideas["smart_breakout"], ideas["trend_follow"]
-    groups = {g: r["losing_run"] for g, r in smart["groups"].items()}
-    assert groups["gold_broker"] == max(groups.values())
-    assert f"up to {smart['all']['losing_run']} in a row, {groups['gold_broker']} on gold alone" in screen
-    worst = trend["groups"]["crypto"]["losing_run"]
+    smart, often, trend = ideas["smart_breakout"], ideas["high_win_rate"], ideas["trend_follow"]
+    for name, idea in (("Smart breakout", smart), ("High win rate", often)):
+        a = idea["all"]
+        assert a["losing_run"] == max(r["losing_run"] for r in idea["groups"].values()), "no group was worse"
+        won = f"{name} won {a['win_rate'] * 100:.0f} of 100"
+        assert won in screen and f"lost up to {a['losing_run']} in a row" in screen.split(won)[1][:40]
+    a, worst = trend["all"], trend["groups"]["gold_broker"]["losing_run"]
     assert worst == max(r["losing_run"] for r in trend["groups"].values())
-    assert f"up to {trend['all']['losing_run']} in a row, {worst} on Bitcoin and Ether" in screen
+    assert f"Trend follow won {a['win_rate'] * 100:.0f} of 100 and lost up to {a['losing_run']} in a row" in screen
+    assert f"{worst} on gold alone" in screen

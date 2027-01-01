@@ -1,10 +1,10 @@
-import { Bell, Calculator as CalcIcon, CalendarCheck, ChevronRight, Trash2 } from "lucide-react";
+import { Bell, Calculator as CalcIcon, ChevronRight, Trash2 } from "lucide-react";
 import { type SubmitEvent, useState } from "react";
 import { AreaSpark } from "../charts/line";
 import { Chip, Empty, Field, LiveNumber, Panel, Result, Stat, StatusChip } from "../design/components";
-import { useCommand } from "../lib/api";
-import { atShort, money, percent, price, share } from "../lib/format";
-import { useUi } from "../lib/store";
+import { useCommand, usePrediction, useRisk, useSetups } from "../lib/api";
+import { ago, atShort, money, percent, price, share } from "../lib/format";
+import { type Screen, useUi } from "../lib/store";
 import type { Forecast, Instrument, Job, Overview } from "../lib/types";
 import { TrendWatch } from "./Plan";
 import { useInstrument } from "./shared";
@@ -67,30 +67,6 @@ function Range({ i, job }: { i: Instrument; job: Job }) {
   );
 }
 
-export function NewsPanel({ o }: { o: Overview }) {
-  const { send, busy } = useCommand();
-  const [name, setName] = useState("");
-  const [at, setAt] = useState("");
-  const add = async (e: SubmitEvent) => {
-    e.preventDefault();
-    if ((await send("ADD_EVENT", { name, ts: new Date(at).getTime() }, "Event added.")).ok) { setName(""); setAt(""); }
-  };
-  return (
-    <Panel title="News" help="news" actions={o.news_checked ? <Chip tone="ok">Checked today</Chip> : <Chip tone="warn">Not checked today</Chip>}>
-      <div className="stack">
-        {!o.news_checked && (
-          <div className="stack-2"><p className="small muted">Look at any economic calendar, add the big events below, then confirm. New paper trades on live markets wait for this.</p>
-            <button className="btn solid" disabled={busy} onClick={() => void send("CONFIRM_NEWS", {}, "Confirmed for today.")}><CalendarCheck size={16} />I checked today's calendar</button></div>
-        )}
-        {o.events.length > 0 && <ul className="stack-2 small">{o.events.map((e) => <li key={e.id} className="row"><span className="num faint">{atShort(e.ts)}</span><span className="grow">{e.name}</span><button className="icon-btn" aria-label={`Remove ${e.name}`} onClick={() => void send("DELETE_EVENT", { id: e.id })}><Trash2 size={14} /></button></li>)}</ul>}
-        <details><summary>Add an event</summary>
-          <form className="stack-2" onSubmit={(e) => void add(e)}><Field label="Name"><input required maxLength={100} placeholder="US jobs report" value={name} onChange={(e) => setName(e.target.value)} /></Field><Field label="Your local time"><input required type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} /></Field><button className="btn" disabled={busy}>Add event</button></form>
-        </details>
-      </div>
-    </Panel>
-  );
-}
-
 function Alerts({ o, inst }: { o: Overview; inst: Instrument }) {
   const { send, busy } = useCommand();
   const [level, setLevel] = useState("");
@@ -109,7 +85,7 @@ function Alerts({ o, inst }: { o: Overview; inst: Instrument }) {
 
 interface CalcResult { volume: string; loss_at_stop: string; side: string; reason: string | null }
 const failed = (reason: string): CalcResult => ({ volume: "", loss_at_stop: "", side: "", reason });
-function Calculator({ inst, equity }: { inst: Instrument; equity: string }) {
+export function Calculator({ inst, equity }: { inst: Instrument; equity: string }) {
   const [f, setF] = useState({ equity: "", risk_pct: "0.5", entry: "", stop: "" });
   const [r, setR] = useState<CalcResult | null>(null);
   const change = (k: keyof typeof f) => (e: { target: { value: string } }) => { setF({ ...f, [k]: e.target.value }); setR(null); };
@@ -133,28 +109,41 @@ function Calculator({ inst, equity }: { inst: Instrument; equity: string }) {
   );
 }
 
+/** The four questions of a trading day, each with a short answer and a way to the full one. */
+function Today({ o, inst }: { o: Overview; inst: Instrument }) {
+  const go = useUi((s) => s.go);
+  const ready = useSetups().data?.setups.filter((s) => s.verdict === "ELIGIBLE" && !s.taken && !s.late && !s.simulated) ?? [];
+  const risk = useRisk("PAPER").data;
+  const near = usePrediction(inst.symbol).data?.found?.horizons.find((h) => h.hours === 4);
+  const fullest = risk && risk.equity > 0 ? [...risk.limits].sort((a, b) => Number(b.share ?? 0) - Number(a.share ?? 0))[0] : undefined;
+  const news = o.next_news;
+  const tiles: [Screen, string, string, string][] = [
+    ["setups", "Is there something to do?", ready.length ? `${ready.length} allowed now` : "Nothing now", ready.length ? "They passed every check. That is no promise to win." : o.setups ? `${o.setups === 1 ? "One setup is there, but it is not" : `${o.setups} setups are there, but none is`} allowed. See why.` : "That is normal. Good trades are rare."],
+    ["news", "Is big news near?", news ? (news.ts > o.now ? `In ${ago(news.ts - o.now)}` : "Just now") : o.news_by_app ? "Nothing big" : "Not known", news ? news.name : o.news_by_app ? "For the rest of this week's calendar." : "The calendar could not be read yet."],
+    ["prediction", "Where may price go?", near ? `${price(near.low, inst.decimals)} to ${price(near.high, inst.decimals)}` : "Not known", near ? `${inst.name}, next 4 hours, in 8 of 10 cases.` : "Needs more candles of a real market."],
+    ["risk", "How much may I still lose?", fullest ? `${share(Math.min(1, Number(fullest.share ?? 1)))} used` : "No money yet", fullest ? `Fullest limit: ${fullest.name.toLowerCase()}.` : "Add starting money to the paper account."],
+  ];
+  return <section aria-label="Today in one look" className="today">{tiles.map(([to, question, answer, more]) => <button key={to} className="tile" onClick={() => go(to)}><span className="row between small muted">{question}<ChevronRight size={14} className="faint" /></span><strong className="num-ish">{answer}</strong><span className="small muted">{more}</span></button>)}</section>;
+}
+
 export function HomeScreen({ o }: { o: Overview }) {
-  const { go, set, account } = useUi();
+  const { go, account } = useUi();
   const inst = useInstrument(o);
   const a = o.accounts[account];
   const empty = Number(a.balance) === 0 && Number(a.equity) === 0;
   return (
     <div className="page">
       <header><h1>Home</h1></header>
+      <Today o={o} inst={inst} />
       <Markets o={o} />
       <div className="cols main-side">
-        <div className="stack"><TrendWatch o={o} /><div className="cols two"><Range i={inst} job={o.job} /><Calculator inst={inst} equity={a.equity} /></div></div>
+        <div className="stack"><TrendWatch o={o} /><Range i={inst} job={o.job} /></div>
         <div className="stack">
           <Panel title={account === "PAPER" ? "Paper account" : "Practice account"} help="paper" actions={<button className="btn sm" onClick={() => go("paper")}>Open</button>}>
             {empty ? <Empty action={<button className="btn solid" onClick={() => go("paper")}>Add starting money</button>}>This account is empty. Give it some pretend money to begin.</Empty> : <>
               <div className="hero num">{money(a.equity)}</div><p className="small muted">USD now, open trades included. Open result <Result value={a.floating} />. At risk {money(a.open_risk)}.</p></>}
           </Panel>
-          <Panel title="Setups right now" help="setups" actions={<button className="btn sm" onClick={() => go("setups")}>Open</button>}>
-            <p className="muted">{o.setups === 0 ? "None. Most of the time there is nothing to do, and that is normal." : `${o.setups} waiting. Each lasts until its next candle closes.`}</p>
-          </Panel>
-          <NewsPanel o={o} />
           <Alerts o={o} inst={inst} />
-          {!o.instruments.find((i) => i.symbol === "XAUUSD")?.bid && <Panel title="Your broker's gold price" help="mt5"><p className="small muted">Not connected. The app can show your MetaTrader 5 price using its look-only password.</p><button className="btn sm" style={{ marginTop: 10 }} onClick={() => { set({ symbol: "XAUUSD" }); go("settings"); }}>Set up</button></Panel>}
         </div>
       </div>
     </div>

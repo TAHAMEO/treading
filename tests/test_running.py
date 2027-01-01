@@ -135,20 +135,20 @@ async def test_every_test_runs_once_and_is_not_repeated(tmp_path, monkeypatch):
     history.store(e.market_db, "ETH-PERP", random_bars(8_000, 4))
     assert (await finish("all-first"))["error"] == ""
     count = "SELECT COUNT(*), COUNT(DISTINCT symbol || cost_profile || strategy || timeframe) FROM research"
-    # 2 ideas on 3 candle lengths and 2 on 4: on gold with two kinds of costs, and on Ether.
-    assert tuple(e.db.execute(count).fetchone()) == (42, 42)
+    # 2 ideas on 3 candle lengths and 3 on 4: on gold with two kinds of costs, and on Ether.
+    assert tuple(e.db.execute(count).fetchone()) == (54, 54)
     e.db.execute("DELETE FROM research WHERE id = 5")
     assert (await finish("all-again"))["error"] == ""
-    assert tuple(e.db.execute(count).fetchone()) == (42, 42), "only the missing one was run"
+    assert tuple(e.db.execute(count).fetchone()) == (54, 54), "only the missing one was run"
     history.store(e.market_db, "ETH-PERP", random_bars(8_001, 4)[-1:])
     await finish("all-newer")
-    assert e.db.execute(count).fetchone()[0] == 56, "new candles mean new tests, for that market only"
+    assert e.db.execute(count).fetchone()[0] == 72, "new candles mean new tests, for that market only"
     newest = json.loads(e.db.execute("SELECT body FROM research ORDER BY id DESC").fetchone()[0])
     versions = {r[0].split("|", 1)[1] for r in e.db.execute("SELECT key FROM trials")}
     stored = e.db.execute("SELECT COUNT(*) FROM trials").fetchone()[0]
     assert len(versions) == e.tries() < stored, "the same version on newer data is not a new try"
-    # The bar also counts versions with too few trades to be scored: 2 ideas of 6 settings, 2 of 1, 18 yardsticks each.
-    planned = 3 * (2 * 3 * 24 + 2 * 4 * 19)
+    # The bar also counts versions with too few trades to be scored: 2 ideas of 6 settings, 3 of 1, 18 yardsticks each.
+    planned = 3 * (2 * 3 * 24 + 3 * 4 * 19)
     assert planned - 250 < newest["trials"] <= planned and len(versions) <= planned
     await e.stop()
 

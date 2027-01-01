@@ -586,7 +586,7 @@ def test_everything_the_chart_is_told_matches_the_simulator():
                     }
                 ]
             told.add((s.id, bool(still)))
-    assert len(told) == 8
+    assert len(told) == 10
     # A market that has not moved at all has no usual candle size, so there is no stop to show.
     still_market = [Bar(i * H4, 100.0, 100.0, 100.0, 100.0, 1.0) for i in range(200)]
     _, found = planned(still_market)
@@ -624,7 +624,7 @@ def test_a_fresh_signal_a_running_trade_and_the_score(easy):
     assert s["win_rate"] == pytest.approx(np.mean(np.array(r) > 0)) and s["average_win"] > 0 >= s["average_loss"]
     assert not any(x["auto"] for x in p.values()), "nothing earns at OKX gold fees"
     _, p = planned(random_bars(900, 3, step=H4), costs=INSTRUMENTS["XAUUSD"].costs)
-    assert [k for k, x in p.items() if x["auto"]] == ["smart_breakout", "trend_follow"]
+    assert [k for k, x in p.items() if x["auto"]] == ["smart_breakout", "trend_follow", "high_win_rate"]
     _, p = planned(random_bars(900, 3), "15m")
     assert p["trend_follow"] == {
         "id": "trend_follow", "name": TREND.name, "idea": TREND.idea, "fits": False, "timeframes": ("1h", "2h", "3h", "4h")
@@ -638,7 +638,7 @@ def test_the_plan_is_worked_out_once_per_candle(w, monkeypatch):  # noqa: F811
     assert w.e.plans("DEMO-GOLD", "1h") is first and len(calls) == 1
     assert w.e.plans("XAU-PERP", "1h") == [] and views.plan(w.e, "XAU-PERP", "1h")["ideas"] == []
     body = json.loads(json.dumps(views.plan(w.e, "DEMO-GOLD", "1h")))
-    assert [i["research"] for i in body["ideas"]] == ["NOT_TESTED"] * 4
+    assert [i["research"] for i in body["ideas"]] == ["NOT_TESTED"] * 5
 
 
 def test_the_long_check_is_complete_and_honest():
@@ -656,7 +656,8 @@ def test_the_long_check_is_complete_and_honest():
         assert bool(x["results"]) is STRATEGIES[name].scored
     market = {k: INSTRUMENTS[k] for k in ("XAUUSD", "XAU-PERP", "BTC-PERP", "ETH-PERP")}
     paying = {(s, k) for s in STRATEGIES for k, i in market.items() if plan.earned(s, i)}
-    assert paying == {(s, k) for s in ("smart_breakout", "trend_follow") for k in ("XAUUSD", "BTC-PERP", "ETH-PERP")}
+    ahead = ("smart_breakout", "high_win_rate", "trend_follow")
+    assert paying == {(s, k) for s in ahead for k in ("XAUUSD", "BTC-PERP", "ETH-PERP")}
     assert "results" not in plan.checked("smart_breakout", GOLD) and plan.checked("trend_follow", GOLD)["group"] == "gold_okx"
     assert plan.market_group(gold_at_broker_costs()) == "gold_broker"
 

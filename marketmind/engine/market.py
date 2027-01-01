@@ -7,6 +7,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from itertools import pairwise
+from typing import Any
 
 from marketmind.book.sync import OrderBook, WallTracker
 from marketmind.core.instruments import Instrument
@@ -64,6 +65,8 @@ class MarketState:
     ok_ts: dict[str, int] = field(default_factory=dict)
     connected: bool = False
     message: str = "Not started yet."
+    account: dict[str, Any] | None = None
+    """The owner's real account as MT5 reports it. Only looked at, never traded."""
 
     def __post_init__(self) -> None:
         self.flow = FlowStore(self.price_bucket(), self.inst.decimals)

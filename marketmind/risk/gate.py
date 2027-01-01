@@ -36,12 +36,15 @@ class GateInput:
     expires_ts: int
     equity: Decimal
     day_start_equity: Decimal
+    week_start_equity: Decimal
     open_risk: Decimal
     open_trades: int
     peak_equity: Decimal
     related_trade: str
     """The name of a related market that already has a trade the same way, or nothing."""
     events: tuple[tuple[int, str], ...]
+    calendar_read: bool = False
+    """The app itself read this week's economic calendar not long ago. Its big US news is part of `events`."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,12 +130,14 @@ def _hours(g: GateInput) -> Outcome:
 
 
 def _news_checked(g: GateInput) -> Outcome:
+    if g.calendar_read and not g.inst.simulated:
+        return True, "The app read this week's economic calendar."
     if g.inst.simulated or g.settings.news_checked_day == utc_day(g.now):
         return (
             True,
             "You checked today's news calendar." if not g.inst.simulated else "Not needed for practice data.",
         )
-    return False, "Check today's economic calendar, then confirm it on the Home screen."
+    return False, "The app could not read the economic calendar. Look at one yourself, then confirm it on the News screen."
 
 
 def _news_window(g: GateInput) -> Outcome:
@@ -202,6 +207,16 @@ def _daily(g: GateInput) -> Outcome:
     return True, f"Today's result is {-lost:+.2f}. The daily loss limit is {limit:.2f}."
 
 
+def _weekly(g: GateInput) -> Outcome:
+    lost = g.week_start_equity - g.equity
+    limit = g.week_start_equity * g.settings.max_weekly_loss_pct / 100
+    if g.week_start_equity <= 0:
+        return False, "The paper account is empty."
+    if lost >= limit:
+        return False, f"The last seven days lost {lost:.2f} and reached your weekly limit of {limit:.2f}. Take a break."
+    return True, f"The result of the last seven days is {-lost:+.2f}. The weekly loss limit is {limit:.2f}."
+
+
 def _open_risk(g: GateInput) -> Outcome:
     if not g.open_risk.is_finite() or g.open_risk < 0:
         return False, "The risk of your open trades could not be worked out."
@@ -249,6 +264,7 @@ CHECKS: tuple[tuple[int, str, str, Callable[[GateInput], Outcome]], ...] = (
     (120, "POSITION_SIZE", "Position size", _sizing),
     (130, "TRADE_RISK", "Risk on this trade", _trade_risk),
     (140, "DAILY_LOSS", "Daily loss limit", _daily),
+    (142, "WEEKLY_LOSS", "Weekly loss limit", _weekly),
     (145, "DRAWDOWN", "Fall from the best", _drawdown),
     (150, "OPEN_RISK", "Total open risk", _open_risk),
     (160, "OPEN_TRADES", "Number of trades", _count),

@@ -134,7 +134,7 @@ async def test_claude_can_only_read(client, monkeypatch):
     monkeypatch.setattr(mcp_server, "_get", lambda path: client.get(path).json())
     server = mcp_server.build()
     tools = await server.list_tools()
-    assert len(tools) == 14
+    assert len(tools) == 19
     client.engine.db.execute(
         "INSERT INTO research(ts, symbol, strategy, timeframe, cost_profile, fingerprint, body) VALUES (1,?,?,'1h',?,'f',?)",
         ("BTC-PERP", "squeeze_breakout", "BTC-PERP", json.dumps(STUDY)),
@@ -169,12 +169,34 @@ def test_claude_settings_file_is_kept_safe(tmp_path, monkeypatch):
 
 FORBIDDEN = re.compile(r"order_send|order_check|positions_get|orders_get|/trade/|private|OK-ACCESS|api_key|apikey", re.I)
 
+# Two words that are needed for reading, each in one file only. The next test pins what these files may ask for.
+ONLY_READS = {"binance.py": ("APIKEY",), "mt5_readonly.py": ("positions_get",)}
+
+
+def test_the_two_account_readers_ask_for_nothing_else():
+    text = (SRC / "data/binance.py").read_text()
+    paths = {m for m in re.findall(r'"(?:\{PRICES\})?(/[a-z]+/v\d/[^"]+)"', text)}
+    assert paths == {
+        "/api/v3/ticker/bookTicker", "/sapi/v1/account/apiRestrictions", "/api/v3/account", "/fapi/v3/positionRisk",
+        "/fapi/v1/income",
+    }  # fmt: skip
+    calls = {n.attr for n in ast.walk(ast.parse(text)) if isinstance(n, ast.Attribute)}
+    assert not calls & {"post", "put", "delete", "patch", "request", "stream", "send", "build_request"}
+    assert text.count("X-MBX-APIKEY") == 1 == text.count("APIKEY")
+    tree = ast.parse((SRC / "data/mt5_readonly.py").read_text())
+    terminal = next(n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == "_Terminal")
+    asked = {n.name for n in terminal.body if isinstance(n, ast.FunctionDef)}
+    assert asked == {
+        "initialize", "shutdown", "last_error", "account_info", "symbol_info", "symbol_info_tick", "symbols_get",
+        "positions_get", "history_deals_get", "symbol_select", "copy_rates_from_pos",
+    }  # fmt: skip
+
 
 def test_no_order_code_exists():
     """Real orders must be impossible, not just switched off."""
     for path in SRC.rglob("*.py"):
         text = path.read_text()
-        found = [m.group() for m in FORBIDDEN.finditer(text)]
+        found = [m.group() for m in FORBIDDEN.finditer(text) if m.group() not in ONLY_READS.get(path.name, ())]
         assert not found, f"{path}: {found}"
         for node in ast.walk(ast.parse(text)):
             names = [a.name for a in node.names] if isinstance(node, ast.Import) else []

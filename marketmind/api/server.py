@@ -17,8 +17,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from marketmind import __version__
-from marketmind.api import claude_setup, views
+from marketmind.api import claude_setup, desk_views, views
 from marketmind.core.instruments import INSTRUMENTS
+from marketmind.data import binance
 from marketmind.engine.app import Engine
 from marketmind.engine.commands import Commands
 from marketmind.features.indicators import INDICATORS
@@ -45,6 +46,14 @@ class CommandBody(BaseModel):
 class PasswordBody(BaseModel):
     login: int = Field(ge=1, le=2**53)
     password: str = Field(min_length=1, max_length=200, repr=False)
+
+
+class KeyBody(BaseModel):
+    key: str = Field(pattern=r"^[A-Za-z0-9]{16,128}$", repr=False)
+    secret: str = Field(pattern=r"^[A-Za-z0-9]{16,128}$", repr=False)
+
+
+BIGGEST_FILE = 20_000_000
 
 
 def is_local(host: str | None) -> bool:
@@ -108,7 +117,7 @@ def create_app(engine: Engine) -> FastAPI:
         return views.frames(engine, symbol)
 
     @app.get("/api/expect/{idea}")
-    async def expect(idea: Literal["smart_breakout", "trend_follow"], risk_pct: RiskShare) -> dict[str, Any]:
+    async def expect(idea: Literal["smart_breakout", "trend_follow", "high_win_rate"], risk_pct: RiskShare) -> dict[str, Any]:
         return await asyncio.to_thread(views.expect, idea, risk_pct)
 
     @app.get("/api/flow/{symbol}/{timeframe}")
@@ -157,6 +166,58 @@ def create_app(engine: Engine) -> FastAPI:
     @app.get("/api/large-traders")
     async def large_traders() -> dict[str, Any]:
         return views.large_traders(engine)
+
+    @app.get("/api/news")
+    async def news() -> dict[str, Any]:
+        return desk_views.news(engine)
+
+    @app.get("/api/prediction/{symbol}")
+    async def prediction(symbol: SymbolParam) -> dict[str, Any]:
+        return desk_views.prediction(engine, symbol)
+
+    @app.get("/api/risk/{ledger}")
+    async def risk(ledger: Literal["PAPER", "PRACTICE"]) -> dict[str, Any]:
+        return desk_views.risk(engine, LedgerName(ledger))
+
+    @app.get("/api/connections")
+    async def connections() -> dict[str, Any]:
+        return desk_views.connections(engine)
+
+    @app.get("/api/journal")
+    async def journal() -> dict[str, Any]:
+        return desk_views.journal(engine)
+
+    @app.post("/api/journal")
+    async def import_trades(request: Request) -> dict[str, Any]:
+        """The body is the file itself. It is read on this computer and not kept."""
+        body = bytearray()
+        async for part in request.stream():
+            body += part
+            if len(body) > BIGGEST_FILE:
+                return {"ok": False, "error": "This file is too big. Export a shorter period."}
+        try:
+            return {"ok": True, **engine.import_trades(bytes(body))}
+        except ValueError as error:
+            return {"ok": False, "error": str(error)}
+
+    @app.post("/api/binance-key")
+    async def binance_key(body: KeyBody) -> dict[str, Any]:
+        """Goes straight to the computer's own password store, and is checked against Binance right after."""
+        try:
+            await asyncio.to_thread(binance.save_key, body.key, body.secret)
+        except keyring.errors.KeyringError:
+            return {"ok": False, "error": "This computer has no password store that the app can use."}
+        engine.desk.look_again()
+        return {"ok": True}
+
+    @app.post("/api/binance-key/forget")
+    async def forget_binance_key() -> dict[str, Any]:
+        try:
+            await asyncio.to_thread(binance.forget_key)
+        except keyring.errors.KeyringError:
+            return {"ok": False, "error": "The key could not be removed from this computer's password store."}
+        engine.desk.look_again()
+        return {"ok": True}
 
     @app.get("/api/diagnostics")
     async def diagnostics() -> dict[str, Any]:

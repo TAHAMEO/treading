@@ -89,14 +89,18 @@ def instrument(e: Engine, symbol: str, now: int) -> dict[str, Any]:
 
 
 def overview(e: Engine) -> dict[str, Any]:
-    now = now_ms()
+    now, news = now_ms(), e.desk.news
+    confirmed, covered = e.settings.news_checked_day == utc_day(now), news.covers(now)
+    block = e.settings.news_block_minutes * 60_000
+    ahead = next(({"ts": ts, "name": name} for ts, name in news.big() if ts + block > now), None)
     return page(
         {
             "now": now, "version": __version__, "settings": e.settings.model_dump(),
             "instruments": [instrument(e, s, now) for s in e.states],
             "accounts": {n: e.account(n, now) for n in (LedgerName.PAPER, LedgerName.PRACTICE)},
             "setups": len(e.setups), "system_errors": e.system_errors(now), "sessions": sessions(now),
-            "gold_open": gold_market_open(now), "news_checked": e.settings.news_checked_day == utc_day(now),
+            "gold_open": gold_market_open(now),
+            "news_checked": confirmed or covered, "news_by_app": covered, "next_news": ahead,
             "events": [dict(r) for r in e.db.execute("SELECT * FROM events WHERE ts > ? ORDER BY ts", (now - 86_400_000,))],
             "alerts": [dict(r) for r in e.db.execute("SELECT * FROM alerts ORDER BY id DESC LIMIT 50")],
             "job": e.job, "notices": list(e.notices)[-30:], "online": e.online,
@@ -139,7 +143,7 @@ def plan(e: Engine, symbol: str, timeframe: str) -> dict[str, Any]:
 
 
 def indicators(e: Engine, symbol: str, timeframe: str) -> dict[str, Any]:
-    """What all twenty indicators say on one chart, what following them did there, and what it did over many years."""
+    """What all indicators say on one chart, what following them did there, and what it did over many years."""
     seen = e.insight(symbol, timeframe)
     check = lab.check()
     inst = e.states[symbol].inst
@@ -391,7 +395,17 @@ def research(e: Engine) -> dict[str, Any]:
     ]
     trials = e.tries()
     check = plans.long_check()
-    return page({"data": data, "results": results, "strategies": ideas, "trials": trials, "job": e.job, "long_check": check})
+    return page(
+        {
+            "data": data,
+            "results": results,
+            "strategies": ideas,
+            "trials": trials,
+            "job": e.job,
+            "long_check": check,
+            "dial": plans.win_dial(),
+        }
+    )
 
 
 def _study_line(e: Engine, study_id: int) -> dict[str, Any]:

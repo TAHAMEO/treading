@@ -42,7 +42,7 @@ def analyse(bars: list[Bar], timeframe: str, frames: Mapping[str, Series], costs
     recent = bars[-200:]
     return Analysis(
         timeframe,
-        Context(s, v, events, TIMEFRAMES[timeframe], votes(s.ts + TIMEFRAMES[timeframe], frames), costs),
+        Context(s, v, events, TIMEFRAMES[timeframe], votes(s.ts + TIMEFRAMES[timeframe], frames), costs, frames),
         int(trend[-1]),
         volatility.band_state(s, v),
         volume_profile(recent),

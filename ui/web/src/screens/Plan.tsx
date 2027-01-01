@@ -8,6 +8,7 @@ import { useUi } from "../lib/store";
 import { TIME_LABELS, TIME_NAMES } from "../lib/times";
 import type { CostGroup, Instrument, LastBreak, LongSummary, OpenTrade, Overview, Plan, PlanFit, PlanLevel, PlanTrade, Timeframe } from "../lib/types";
 import { agreeText, Channel } from "./Frames";
+import { IDEA_NAMES } from "./Risk";
 import { SideWord } from "./Setups";
 
 /** The idea that is shown on the chart. */
@@ -113,7 +114,7 @@ function Auto({ idea, o, inst }: { idea: PlanFit; o: Overview; inst: Instrument 
   const change = (changes: object) => void send("UPDATE_SETTINGS", { changes });
   if (inst.simulated) return null;
   if (!idea.auto) return <p className="small muted">{all.low <= 0 ? `This idea ${all.high < 0 ? "lost money" : "was not proven"} over many years, so the app never trades it by itself. It is here to learn from.` : group ? `The app does not trade this idea by itself here: on "${GROUPS[group]}" it averaged ${r(groups[group].mean_r)} per trade.${group === "gold_okx" ? " A gold broker is cheaper. You can choose its costs in Settings." : ""}` : null}</p>;
-  if (o.settings.auto_idea !== idea.id) return <div className="stack-2"><p className="small muted">The app trades one idea by itself. Now that is {o.settings.auto_idea === "smart_breakout" ? "Smart breakout" : "Trend follow"}.</p><button className="btn sm" style={{ justifySelf: "start" }} disabled={busy} onClick={() => change({ auto_idea: idea.id })}>Use {idea.name} instead</button></div>;
+  if (o.settings.auto_idea !== idea.id) return <div className="stack-2"><p className="small muted">The app trades one idea by itself. Now that is {IDEA_NAMES[o.settings.auto_idea]}.</p><button className="btn sm" style={{ justifySelf: "start" }} disabled={busy} onClick={() => change({ auto_idea: idea.id })}>Use {idea.name} instead</button></div>;
   return <Setting title="Trade it on paper by itself" control={<Switch on={o.settings.auto_paper} disabled={busy} label="Trade it on paper by itself" onChange={(v) => change({ auto_paper: v })} />}>On every market where it came out ahead, through the same safety checks, and only in the first quarter of a new candle. Never with real money.</Setting>;
 }
 

@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
-import type { ChartData, Diagnostics, Evidence, Expect, Flow, Frames, HeatRow, IndicatorLines, Indicators, LargeTraders, Live, Overview, Paper, Plan, Records, Research, Setups, Study, Timeframe, TradeRow } from "./types";
+import type { ChartData, Connections, Diagnostics, Evidence, Expect, Flow, Frames, HeatRow, IndicatorLines, Indicators, LargeTraders, Live, News, Overview, OwnTrades, Paper, Plan, Prediction, Records, Research, Risk, Setups, Study, Timeframe, TradeRow } from "./types";
 import { useUi } from "./store";
 
 async function get<T>(path: string): Promise<T> {
@@ -21,6 +21,10 @@ export const useResearch = () => useApi<Research>("research", 2000);
 /** A finished test never changes, so it is fetched once. */
 export const useStudy = (id: number | undefined) => useQuery({ queryKey: ["study", id], queryFn: () => get<Study>(`study/${String(id)}`), enabled: id !== undefined, staleTime: Infinity, placeholderData: (old) => old });
 export const useLargeTraders = (on: boolean) => useApi<LargeTraders>("large-traders", 60000, on);
+export const useNews = () => useApi<News>("news", 10000);
+export const useRisk = (l: "PAPER" | "PRACTICE") => useApi<Risk>(`risk/${l}`, 2000);
+export const useConnections = () => useApi<Connections>("connections", 3000);
+export const useOwnTrades = () => useApi<OwnTrades>("journal", 15000);
 export const useDiagnostics = () => useApi<Diagnostics>("diagnostics", 2000);
 
 /** Charts are never shown for the wrong market while a new one loads. */
@@ -31,6 +35,7 @@ function useExact<T extends { symbol?: string }>(path: string, every: number, ma
 export const useChart = (s: string, t: Timeframe) => useExact<ChartData>(`chart/${s}/${t}`, 2000, (d) => d.symbol === s && d.timeframe === t);
 export const useEvidence = (s: string, t: Timeframe) => useExact<Evidence>(`evidence/${s}/${t}`, 2000, (d) => d.symbol === s && d.timeframe === t);
 export const usePlan = (s: string, t: Timeframe) => useExact<Plan>(`plan/${s}/${t}`, 3000, (d) => d.symbol === s && d.timeframe === t);
+export const usePrediction = (s: string) => useExact<Prediction>(`prediction/${s}`, 5000, (d) => d.symbol === s);
 export const useFrames = (s: string) => useExact<Frames>(`frames/${s}`, 4000, (d) => d.symbol === s);
 export const useIndicators = (s: string, t: Timeframe) => useExact<Indicators>(`indicators/${s}/${t}`, 4000, (d) => d.symbol === s && d.timeframe === t);
 /** Asked for only while an indicator is shown on the chart. */
@@ -47,9 +52,11 @@ export function useFlow(s: string, t: "1m" | "5m" | "15m") {
 type Answer = { ok: boolean; error?: string } & Record<string, unknown>;
 const JSON_HEADERS = { "Content-Type": "application/json", "X-MarketMind": "1" };
 
+/** A file goes as it is, everything else as JSON. */
 export async function post(path: string, body: unknown): Promise<Answer> {
   try {
-    const r = await fetch(`/api/${path}`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(body) });
+    const file = body instanceof File;
+    const r = await fetch(`/api/${path}`, { method: "POST", headers: file ? { "X-MarketMind": "1" } : JSON_HEADERS, body: file ? body : JSON.stringify(body) });
     if (!r.ok) return { ok: false, error: r.status === 422 ? "Some of the values are not valid." : `The app answered with an error (${r.status}).` };
     return (await r.json()) as Answer;
   } catch {

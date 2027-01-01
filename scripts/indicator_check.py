@@ -1,4 +1,4 @@
-"""Tests 20 indicators on 9 candle lengths over all years of real prices, with the app's own code.
+"""Tests 40 indicators on 9 candle lengths over all years of real prices, with the app's own code.
 
     uv run python scripts/indicator_check.py <folder with 5-minute prices>
 

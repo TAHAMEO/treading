@@ -2,8 +2,8 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { Timeframe } from "./types";
 
-export type Screen = "home" | "chart" | "indicators" | "flow" | "setups" | "paper" | "research" | "records" | "settings" | "gallery";
-const SCREENS: Screen[] = ["home", "chart", "indicators", "flow", "setups", "paper", "research", "records", "settings", "gallery"];
+export type Screen = "home" | "chart" | "news" | "prediction" | "indicators" | "flow" | "setups" | "paper" | "risk" | "trades" | "research" | "records" | "connections" | "settings" | "gallery";
+const SCREENS: Screen[] = ["home", "chart", "news", "prediction", "indicators", "flow", "setups", "paper", "risk", "trades", "research", "records", "connections", "settings", "gallery"];
 export type OverlayName = "bands" | "averages" | "structure" | "zones" | "value" | "keltner" | "donchian" | "plan" | "past";
 export type Accent = "iris" | "teal" | "rose" | "gold";
 export const ACCENTS: [Accent, string][] = [["iris", "Iris"], ["teal", "Teal"], ["rose", "Rose"], ["gold", "Gold"]];

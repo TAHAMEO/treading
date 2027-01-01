@@ -16,7 +16,7 @@ from marketmind.core.instruments import INSTRUMENTS, CostModel
 from marketmind.core.types import Side
 from marketmind.features.structure import Event
 from marketmind.features.volatility import SQUEEZE_RANK, F, Series, Volatility, rolling_max, rolling_min
-from marketmind.strategy import score
+from marketmind.strategy import high_win, score
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,6 +48,9 @@ class Context:
     votes: Mapping[str, F] = field(default_factory=dict)
     """Which side of its average each bigger or smaller candle length was on, at every candle. See score.py."""
     costs: CostModel = INSTRUMENTS["XAUUSD"].costs
+    frames: Mapping[str, Series] = field(default_factory=dict)
+    """The closed candles of those same candle lengths."""
+    memory: dict[CostModel, list[tuple[int, int, str, float]]] = field(default_factory=dict, compare=False)
 
     @property
     def votes_known(self) -> NDArray[np.bool_]:
@@ -251,6 +254,41 @@ def trend_any(ctx: Context, _: Params) -> list[Signal]:
     return _breakout_signals(ctx, 0.0, scored=False)
 
 
+def judged(ctx: Context) -> list[tuple[int, int, str, float]]:
+    """Every breakout and dip with the two scorers' opinion, worked out once for each chart."""
+    if ctx.costs not in ctx.memory:
+        ctx.memory[ctx.costs] = high_win.judge(ctx.s, ctx.frames, ctx.costs, ctx.timeframe_ms)
+    return ctx.memory[ctx.costs]
+
+
+def needed(family: str) -> float:
+    return high_win.DIP_NEEDS if family == "dip" else high_win.BREAKOUT_NEEDS
+
+
+def _high_win(ctx: Context, scored: bool) -> list[Signal]:
+    """At most one signal a candle: the one the scorers like best."""
+    best: dict[int, tuple[float, int, str]] = {}
+    for i, way, family, said in judged(ctx):
+        if (not scored or said >= needed(family)) and (i not in best or said > best[i][0]):
+            best[i] = (said, way, family)
+    size, out = ctx.v.atr, []
+    for i, (said, way, family) in sorted(best.items()):
+        side = "up" if way > 0 else "down"
+        dip, broke = f"A short pause in a market that points {side}.", f"Price broke out of its range, {side}wards."
+        text = dip if family == "dip" else broke
+        stop = float(ctx.s.close[i] - way * high_win.STOP_ATR * size[i])
+        out.append(Signal(i, Side.LONG if way > 0 else Side.SHORT, stop, high_win.TARGET, text, score=said))
+    return out
+
+
+def high_win_rate(ctx: Context, _: Params) -> list[Signal]:
+    return _high_win(ctx, scored=True)
+
+
+def high_win_any(ctx: Context, _: Params) -> list[Signal]:
+    return _high_win(ctx, scored=False)
+
+
 @dataclass(frozen=True, slots=True)
 class Strategy:
     id: str
@@ -279,6 +317,12 @@ STRATEGIES: dict[str, Strategy] = {
             "trend_follow", "Trend follow",
             "The same entries, but nothing is sold early: the stop moves along behind price. Fewer wins, bigger ones.",
             trend_follow, trend_any, "the scorer", BREAKOUT_TIMES, True, FIXED,
+        ),
+        Strategy(
+            "high_win_rate", "High win rate",
+            "Breakouts and short dips that two scorers like. Everything is sold early, so it wins often, but each win is "
+            "only half the size of a loss.",
+            high_win_rate, high_win_any, "the scorers", BREAKOUT_TIMES, True, (Params(STOP_ATR, high_win.TARGET),),
         ),
         Strategy(
             "squeeze_breakout", "Squeeze breakout",

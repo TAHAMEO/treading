@@ -1,7 +1,7 @@
 import { AnimatePresence, LayoutGroup, motion, MotionConfig } from "motion/react";
 import { Command } from "cmdk";
-import { BookOpen, CandlestickChart, FlaskConical, Gauge, Home as HomeIcon, Layers, ListChecks, type LucideIcon, Moon, NotebookPen, OctagonX, Search, Settings as SettingsIcon, Sun, WifiOff } from "lucide-react";
-import { Component, type ReactNode, useEffect, useRef, useState } from "react";
+import { BookOpen, CandlestickChart, FlaskConical, Gauge, GraduationCap, Home as HomeIcon, Layers, ListChecks, type LucideIcon, Moon, Newspaper, NotebookPen, OctagonX, Plug, Search, Settings as SettingsIcon, ShieldCheck, Sun, Telescope, WifiOff } from "lucide-react";
+import { Component, Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { Chip, LiveNumber, Modal, Note, StatusChip, ToastCard } from "./design/components";
 import { SLIDE, spring, time } from "./design/motion";
 import { useCommand, useOverview } from "./lib/api";
@@ -10,22 +10,31 @@ import { type Screen, useUi } from "./lib/store";
 import { TIMES } from "./lib/times";
 import type { Instrument, Overview } from "./lib/types";
 import { ChartScreen } from "./screens/Chart";
+import { ConnectionsScreen } from "./screens/Connections";
 import { FlowScreen } from "./screens/Flow";
 import { Gallery } from "./screens/Gallery";
 import { HomeScreen } from "./screens/Home";
 import { IndicatorsScreen } from "./screens/Indicators";
+import { NewsScreen } from "./screens/News";
 import { PaperScreen } from "./screens/Paper";
+import { PredictionScreen } from "./screens/Prediction";
 import { RecordsScreen } from "./screens/Records";
 import { ResearchScreen } from "./screens/Research";
+import { RiskScreen } from "./screens/Risk";
 import { SettingsScreen } from "./screens/Settings";
 import { SetupsScreen } from "./screens/Setups";
+import { TradesScreen } from "./screens/Trades";
 
 const NAV: [Screen, string, LucideIcon][] = [
-  ["home", "Home", HomeIcon], ["chart", "Chart", CandlestickChart], ["indicators", "Indicators", Gauge], ["flow", "Order flow", Layers], ["setups", "Setups", ListChecks],
-  ["paper", "Paper trading", NotebookPen], ["research", "Research", FlaskConical], ["records", "Records", BookOpen], ["settings", "Settings", SettingsIcon],
+  ["home", "Home", HomeIcon], ["chart", "Chart", CandlestickChart], ["news", "News", Newspaper], ["prediction", "Prediction", Telescope], ["indicators", "Indicators", Gauge], ["flow", "Order flow", Layers],
+  ["setups", "Setups", ListChecks], ["paper", "Paper trading", NotebookPen], ["risk", "Risk", ShieldCheck],
+  ["trades", "My trades", GraduationCap], ["research", "Research", FlaskConical], ["records", "Records", BookOpen],
+  ["connections", "Connections", Plug], ["settings", "Settings", SettingsIcon],
 ];
+/** Small headings above the first screen of each group. */
+const GROUPS: Partial<Record<Screen, string>> = { home: "Look", setups: "Trade on paper", trades: "Learn", connections: "App" };
 const VIEW: Record<Screen, (p: { o: Overview }) => ReactNode> = {
-  home: HomeScreen, chart: ChartScreen, indicators: IndicatorsScreen, flow: FlowScreen, setups: SetupsScreen, paper: PaperScreen, research: ResearchScreen, records: RecordsScreen, settings: SettingsScreen, gallery: Gallery,
+  home: HomeScreen, chart: ChartScreen, news: NewsScreen, prediction: PredictionScreen, indicators: IndicatorsScreen, flow: FlowScreen, setups: SetupsScreen, paper: PaperScreen, risk: RiskScreen, trades: TradesScreen, connections: ConnectionsScreen, research: ResearchScreen, records: RecordsScreen, settings: SettingsScreen, gallery: Gallery,
 };
 
 /** A crash in one screen leaves the rest of the app working. */
@@ -68,7 +77,7 @@ function Palette({ o }: { o: Overview | undefined }) {
           <Command.Group heading="Market">{o?.instruments.map((i) => <Command.Item key={i.symbol} value={`market ${i.name} ${i.symbol}`} onSelect={run(() => set({ symbol: i.symbol }))}>{i.name}</Command.Item>)}</Command.Group>
           <Command.Group heading="Timeframe">{TIMES.map(([t, , name]) => <Command.Item key={t} value={`timeframe ${t} ${name}`} onSelect={run(() => { set({ timeframe: t }); go("chart"); })}>{name} chart</Command.Item>)}</Command.Group>
           <Command.Group heading="Commands">
-            <Command.Item onSelect={run(() => void send("CONFIRM_NEWS", {}, "News calendar confirmed for today."))}>I checked today's news calendar</Command.Item>
+            {o && !o.news_checked && <Command.Item onSelect={run(() => void send("CONFIRM_NEWS", {}, "News calendar confirmed for today."))}>I checked today's news calendar</Command.Item>}
             <Command.Item onSelect={run(() => set({ theme: theme === "dark" ? "light" : "dark" }))}>Switch to {theme === "dark" ? "light" : "dark"} theme</Command.Item>
             {o && <Command.Item onSelect={run(() => void send("UPDATE_SETTINGS", { changes: { kill_switch: !o.settings.kill_switch } }))}>{o.settings.kill_switch ? "Turn off the stop switch" : "Stop all new paper trades"}</Command.Item>}
           </Command.Group>
@@ -169,10 +178,10 @@ export function App() {
         <LayoutGroup>
           <nav className="rail" aria-label="Screens">
             {NAV.map(([id, name, Icon]) => (
-              <button key={id} title={name} aria-label={name} aria-current={ui.screen === id ? "page" : undefined} onClick={() => ui.go(id)}>
+              <Fragment key={id}>{GROUPS[id] && <span className="group">{GROUPS[id]}</span>}<button title={name} aria-label={name} aria-current={ui.screen === id ? "page" : undefined} onClick={() => ui.go(id)}>
                 {ui.screen === id && <motion.span layoutId="nav" className="active" transition={spring.snappy} />}
                 <Icon size={18} /><span className="label">{name}</span>{id === "setups" && !!o?.setups && <span className="count num">{o.setups}</span>}
-              </button>
+              </button></Fragment>
             ))}
           </nav>
         </LayoutGroup>

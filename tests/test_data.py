@@ -215,6 +215,7 @@ class FakeTerminal:
     def __init__(self, trade_allowed=False, symbol=True, login=True):
         self.trade_allowed, self.symbol, self.login = trade_allowed, symbol, login
         self.closed = False
+        self.others, self.positions, self.deals = (), (), ()
         self.tick = None
         self.now = START
 
@@ -225,7 +226,10 @@ class FakeTerminal:
         self.closed = True
 
     def account_info(self):
-        return SimpleNamespace(trade_allowed=self.trade_allowed)
+        return SimpleNamespace(
+            trade_allowed=self.trade_allowed, company="A Broker", currency="USD", balance=1000.0, equity=1010.0,
+            margin_level=0.0, name="Somebody", login=1,
+        )  # fmt: skip
 
     def symbol_select(self, *_):
         return self.symbol
@@ -234,6 +238,15 @@ class FakeTerminal:
         return SimpleNamespace(
             trade_contract_size=10.0, volume_step=0.1, volume_min=0.1, volume_max=20.0, point=0.01, digits=2
         )
+
+    def symbols_get(self, _):
+        return self.others
+
+    def positions_get(self):
+        return self.positions
+
+    def history_deals_get(self, *_):
+        return self.deals
 
     def symbol_info_tick(self, _):
         return self.tick
@@ -247,7 +260,7 @@ class FakeTerminal:
 def mt5(monkeypatch, terminal, password="secret"):  # pragma: allowlist secret
     monkeypatch.setattr(mt5_readonly.keyring, "get_password", lambda *_: password)
     state = MarketState(INSTRUMENTS["XAUUSD"])
-    return mt5_readonly.Mt5Feed(state, 1, "Broker", "XAUUSD", terminal), state
+    return mt5_readonly.Mt5Feed(state, 1, "Broker", "XAUUSD", terminal=terminal), state
 
 
 def test_mt5_refuses_an_account_that_can_trade(monkeypatch):

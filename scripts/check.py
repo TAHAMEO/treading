@@ -25,7 +25,10 @@ COVERAGE = {
     "strategy/signals.py": 90, "book/sync.py": 90, "evidence/readings.py": 85, "research/backtest.py": 90,
     "research/stats.py": 88, "api/server.py": 85, "api/views.py": 85, "data/okx.py": 75, "data/mt5_readonly.py": 75,
     "strategy/score.py": 95, "features/indicators.py": 95, "research/indicators.py": 95, "engine/plan.py": 90,
-    "engine/insight.py": 90,
+    "engine/insight.py": 90, "risk/report.py": 95, "research/journal.py": 92, "research/prediction.py": 95,
+    "data/binance.py": 92,
+    "news/feeds.py": 90, "news/tone.py": 95, "engine/desk.py": 90, "strategy/high_win.py": 95, "features/newer.py": 95,
+    "features/trees.py": 95, "api/desk_views.py": 90,
 }  # fmt: skip
 
 

@@ -134,6 +134,7 @@ class Commands:
             "DELETE_ALERT": (ItemId, self._delete_alert),
             "DOWNLOAD_HISTORY": (History, self._download),
             "RUN_STUDY": (Study, self._study),
+            "FORGET_TRADES": (Empty, self._forget_trades),
             "RUN_ALL_STUDIES": (Empty, self._all_studies),
         }
 
@@ -297,6 +298,9 @@ class Commands:
         if row and row["ledger"] in ("PAPER", "PRACTICE") and "trade" in json.loads(row["meta"]):
             raise Refused("Paper trade results cannot be reversed. That would hide a loss.")
         return {"entry_id": self.e.ledger.reverse(p.entry_id, now, p.note).id}
+
+    def _forget_trades(self, _: Empty, __: int) -> dict[str, Any]:
+        return {"removed": self.e.db.execute("DELETE FROM own_trades").rowcount}
 
     # --- research ---------------------------------------------------------------------------------------
     def _download(self, p: History, _: int) -> dict[str, Any]:

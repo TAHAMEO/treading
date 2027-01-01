@@ -2,10 +2,10 @@ import { useState } from "react";
 import { FanChart } from "../charts/fan";
 import { Chip, Panel, Result, Segmented, Skeleton, Stat } from "../design/components";
 import { useExpect } from "../lib/api";
-import { percent, r, share } from "../lib/format";
+import { percent, price, r, share, signed } from "../lib/format";
 import { useUi } from "../lib/store";
 import { TIME_NAMES } from "../lib/times";
-import type { CostGroup, LongCheck, Part } from "../lib/types";
+import type { CostGroup, Dial, LongCheck, Part } from "../lib/types";
 import { GROUPS, worth, YearBars } from "./Plan";
 
 function Parts({ title, rows }: { title: string; rows: [string, Part & { low?: number; high?: number }][] }) {
@@ -42,11 +42,12 @@ export function LongCheckPanel({ check, names }: { check: LongCheck; names: { id
 }
 
 const RISKS = [["0.25", "0.25%"], ["0.5", "0.5%"], ["1", "1%"], ["2", "2%"]] as const;
+const EXPECTED = ["smart_breakout", "high_win_rate", "trend_follow"];
 /** What one year could look like, drawn from the idea's own results. */
 export function ExpectPanel({ names }: { names: { id: string; name: string }[] }) {
   const { idea, set } = useUi();
   const [risk, setRisk] = useState<(typeof RISKS)[number][0]>("0.5");
-  const ideas = names.filter((n) => n.id === "smart_breakout" || n.id === "trend_follow");
+  const ideas = names.filter((n) => EXPECTED.includes(n.id));
   const id = ideas.some((n) => n.id === idea) ? idea : "smart_breakout";
   const { data: e } = useExpect(id, risk);
   return (
@@ -59,6 +60,21 @@ export function ExpectPanel({ names }: { names: { id: string; name: string }[] }
           <p className="small muted">{e.years.toLocaleString("en-US")} made-up years of {e.trades} trades each, drawn at random from the idea's {e.drawn_from.toLocaleString("en-US")} real past results, with {risk}% of the account at risk per trade. It assumes the future is like the past, and every trade is taken. Real years can be worse than any line here.</p>
         </>}
       </div>
+    </Panel>
+  );
+}
+
+/** The same trades with nearer and farther targets: more wins, less money. */
+export function DialPanel({ dial }: { dial: Dial }) {
+  const best = Math.max(...dial.rows.map((x) => x.mean_r));
+  const { fresh: f } = dial;
+  return (
+    <Panel title="Why not 90% wins? The same trades with other targets" help="dial" flush>
+      <div className="table-wrap"><table>
+        <thead><tr><th>Target</th><th style={{ minWidth: 140 }}>Won</th><th className="right">Won</th><th style={{ minWidth: 140 }}>Left after costs</th><th className="right">Per trade</th><th className="right">100 trades at 1% risk</th></tr></thead>
+        <tbody>{dial.rows.map((x) => <tr key={x.target} aria-selected={x.target === dial.chosen}><td className="num">{price(x.target, 2)} R{x.target === dial.chosen && <div className="tiny faint">High win rate uses this</div>}</td><td><div className="score" aria-hidden="true"><i className="low" style={{ width: share(x.won, 1) }} /></div></td><td className="right num">{share(x.won)}</td><td><div className="score" aria-hidden="true"><i style={{ width: share(Math.max(0, x.mean_r) / best, 1) }} /></div></td><td className="right"><Result value={x.mean_r} places={3} text={`${signed(x.mean_r, 3)} R`} /></td><td className="right"><Result value={x.mean_r} text={`${signed(x.mean_r * 100, 1)}%`} /></td></tr>)}</tbody>
+      </table></div>
+      <p className="small muted board-note">A target of 0.50 R pays half of what a loss costs. Measured once on gold from 2019, Bitcoin and Ether from 2022, which the scorer never saw. Two rules were fixed before the test, 0.33 R and 0.50 R. Only 0.50 R passed, and on gold alone it is not proven. On {f.markets} other markets it won {share(f.won)} of {f.trades.toLocaleString("en-US")} trades but made only {signed(f.mean_r, 3)} R per trade, which may be luck. So the app offers it for its own three markets only.</p>
     </Panel>
   );
 }

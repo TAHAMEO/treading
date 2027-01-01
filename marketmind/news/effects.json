@@ -1,0 +1,200 @@
+{
+ "measured": "Spot gold, half an hour from the release, 2010 to April 2025",
+ "events": {
+  "FOMC Statement": {
+   "what": "The US central bank's decision",
+   "n": 129,
+   "move_pct": 0.56,
+   "usual_pct": 0.11,
+   "times": 5.3
+  },
+  "Federal Funds Rate": {
+   "what": "The US interest rate",
+   "n": 129,
+   "move_pct": 0.51,
+   "usual_pct": 0.1,
+   "times": 5.0
+  },
+  "FOMC Press Conference": {
+   "what": "The US central bank's press conference",
+   "n": 83,
+   "move_pct": 0.44,
+   "usual_pct": 0.09,
+   "times": 4.9
+  },
+  "FOMC Meeting Minutes": {
+   "what": "The minutes of the US central bank",
+   "n": 127,
+   "move_pct": 0.29,
+   "usual_pct": 0.09,
+   "times": 3.1
+  },
+  "Average Hourly Earnings m/m": {
+   "what": "US wages",
+   "n": 192,
+   "move_pct": 0.69,
+   "usual_pct": 0.24,
+   "times": 2.9,
+   "surprises": 145,
+   "against": 0.59,
+   "goes_on": 0.55
+  },
+  "Non-Farm Employment Change": {
+   "what": "The US jobs report",
+   "n": 192,
+   "move_pct": 0.69,
+   "usual_pct": 0.24,
+   "times": 2.9,
+   "surprises": 190,
+   "against": 0.68,
+   "goes_on": 0.53
+  },
+  "Unemployment Rate": {
+   "what": "US unemployment",
+   "n": 192,
+   "move_pct": 0.69,
+   "usual_pct": 0.24,
+   "times": 2.9,
+   "surprises": 148,
+   "against": 0.46,
+   "goes_on": 0.53
+  },
+  "CPI m/m": {
+   "what": "US inflation",
+   "n": 192,
+   "move_pct": 0.36,
+   "usual_pct": 0.24,
+   "times": 1.5,
+   "surprises": 121,
+   "against": 0.54,
+   "goes_on": 0.59
+  },
+  "Core CPI m/m": {
+   "what": "US inflation without food and energy",
+   "n": 192,
+   "move_pct": 0.36,
+   "usual_pct": 0.24,
+   "times": 1.5,
+   "surprises": 119,
+   "against": 0.6,
+   "goes_on": 0.55
+  },
+  "CPI y/y": {
+   "what": "US inflation",
+   "n": 192,
+   "move_pct": 0.36,
+   "usual_pct": 0.24,
+   "times": 1.5,
+   "surprises": 124,
+   "against": 0.52,
+   "goes_on": 0.54
+  },
+  "ISM Manufacturing PMI": {
+   "what": "A survey of US factories",
+   "n": 192,
+   "move_pct": 0.33,
+   "usual_pct": 0.22,
+   "times": 1.5,
+   "surprises": 190,
+   "against": 0.64,
+   "goes_on": 0.52
+  },
+  "ISM Services PMI": {
+   "what": "A survey of US service companies",
+   "n": 192,
+   "move_pct": 0.31,
+   "usual_pct": 0.22,
+   "times": 1.4,
+   "surprises": 189,
+   "against": 0.6,
+   "goes_on": 0.41
+  },
+  "ADP Non-Farm Employment Change": {
+   "what": "A private count of US jobs",
+   "n": 190,
+   "move_pct": 0.32,
+   "usual_pct": 0.23,
+   "times": 1.4,
+   "surprises": 188,
+   "against": 0.68,
+   "goes_on": 0.51
+  },
+  "Core Retail Sales m/m": {
+   "what": "US shop sales",
+   "n": 191,
+   "move_pct": 0.32,
+   "usual_pct": 0.23,
+   "times": 1.4,
+   "surprises": 171,
+   "against": 0.63,
+   "goes_on": 0.44
+  },
+  "Retail Sales m/m": {
+   "what": "US shop sales",
+   "n": 191,
+   "move_pct": 0.32,
+   "usual_pct": 0.23,
+   "times": 1.4,
+   "surprises": 177,
+   "against": 0.63,
+   "goes_on": 0.46
+  },
+  "Advance GDP q/q": {
+   "what": "US economic growth",
+   "n": 64,
+   "move_pct": 0.36,
+   "usual_pct": 0.29,
+   "times": 1.2,
+   "surprises": 62,
+   "against": 0.56,
+   "goes_on": 0.5
+  },
+  "Fed Chair Powell Speaks": {
+   "what": "A speech by the head of the US central bank",
+   "n": 93,
+   "move_pct": 0.17,
+   "usual_pct": 0.14,
+   "times": 1.2
+  },
+  "JOLTS Job Openings": {
+   "what": "Open jobs in the US",
+   "n": 192,
+   "move_pct": 0.26,
+   "usual_pct": 0.23,
+   "times": 1.1,
+   "surprises": 151,
+   "against": 0.54,
+   "goes_on": 0.53
+  },
+  "Core PPI m/m": {
+   "what": "US factory prices",
+   "n": 191,
+   "move_pct": 0.26,
+   "usual_pct": 0.23,
+   "times": 1.1,
+   "surprises": 142,
+   "against": 0.61,
+   "goes_on": 0.4
+  },
+  "PPI m/m": {
+   "what": "US factory prices",
+   "n": 191,
+   "move_pct": 0.26,
+   "usual_pct": 0.23,
+   "times": 1.1,
+   "surprises": 165,
+   "against": 0.59,
+   "goes_on": 0.41
+  },
+  "Prelim UoM Consumer Sentiment": {
+   "what": "A survey of US households",
+   "n": 187,
+   "move_pct": 0.28,
+   "usual_pct": 0.25,
+   "times": 1.1,
+   "surprises": 187,
+   "against": 0.61,
+   "goes_on": 0.49
+  }
+ }
+}

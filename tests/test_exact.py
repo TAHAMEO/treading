@@ -40,6 +40,7 @@ GOOD_MESSAGES = {
     "POSITION_SIZE": "Size 1502 contracts.",
     "TRADE_RISK": "Planned loss 49.99 against a limit of 50.00.",
     "DAILY_LOSS": "Today's result is +0.00. The daily loss limit is 200.00.",
+    "WEEKLY_LOSS": "The result of the last seven days is +0.00. The weekly loss limit is 500.00.",
     "OPEN_RISK": "Total open risk would be 49.99 against a limit of 200.00.",
     "OPEN_TRADES": "0 of 3 trades are open.",
     "DRAWDOWN": "The account is 0.0% below its best. Trading stops at 10%.",
@@ -56,7 +57,7 @@ BAD_MESSAGES = [
     "The order book is out of sync and is being reloaded.",
     "The buy and sell prices do not make sense.",
     "The last price is 259200 seconds old.",
-    "Check today's economic calendar, then confirm it on the Home screen.",
+    "The app could not read the economic calendar. Look at one yourself, then confirm it on the News screen.",
     "Too close to news: CPI.",
     "This setup has expired.",
     "Price has already passed the stop or the target.",
@@ -64,6 +65,7 @@ BAD_MESSAGES = [
     "Costs are 63% of the distance to the stop (limit 25%).",
     "Even the smallest size would risk more than your limit.",
     "Today's loss of 200.00 reached your daily limit of 200.00.",
+    "The last seven days lost 500.00 and reached your weekly limit of 500.00. Take a break.",
     "Total open risk would be 239.99 against a limit of 200.00.",
     "3 of 3 trades are open.",
     "The account is 10.0% below its best. Look at it in Settings before you go on.",
@@ -95,6 +97,9 @@ def test_other_messages():
     assert message("DATA_QUALITY", bars_ok=False, bars_note="Two candles are missing.") == "Two candles are missing."
     assert message("NEWS_CHECKED", inst=DEMO) == "Not needed for practice data."
     assert message("DAILY_LOSS", equity=D(0), day_start_equity=D(0)) == "The paper account is empty."
+    assert message("WEEKLY_LOSS", equity=D(0), week_start_equity=D(0)) == "The paper account is empty."
+    week = message("WEEKLY_LOSS", equity=D(10_120), week_start_equity=D(10_000))
+    assert week == "The result of the last seven days is +120.00. The weekly loss limit is 500.00."
     assert message("POSITION_SIZE", equity=D(0)).startswith("The paper account is empty. Add practice money")
     assert message("POSITION_SIZE", stop=D("3000.2")) == "The size could not be worked out."
     assert message("OPEN_RISK", open_risk=D(-1)) == "The risk of your open trades could not be worked out."

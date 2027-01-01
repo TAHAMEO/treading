@@ -8,6 +8,7 @@ import logging
 import multiprocessing
 import os
 import sqlite3
+import time
 from collections import deque
 from collections.abc import Awaitable, Callable, Sequence
 from concurrent.futures import ProcessPoolExecutor
@@ -29,12 +30,13 @@ from marketmind.data.okx import OkxError, OkxFeed, OkxRest
 from marketmind.data.recorder import FLUSH_MS, Recorder
 from marketmind.engine import insight, plan, store
 from marketmind.engine.analysis import HIGHER, Analysis, analyse
+from marketmind.engine.desk import Desk
 from marketmind.engine.market import MarketState
 from marketmind.evidence.readings import View, combine, read_all
 from marketmind.features.volatility import Series, to_series
 from marketmind.ledger.ledger import LedgerBook, LedgerName
 from marketmind.paper import broker as paper
-from marketmind.research import batch, forecast
+from marketmind.research import batch, forecast, journal, prediction
 from marketmind.risk.gate import GateInput, GateResult, evaluate
 from marketmind.strategy.score import FRAMES
 from marketmind.strategy.signals import GRID, STRATEGIES, Params, Signal
@@ -47,7 +49,11 @@ LATE_FRAMES_MS = 90_000
 AUTO_WINDOW = 4
 """An automatic paper trade may start only in the first quarter of the candle after its signal."""
 ZERO = Decimal(0)
+WEEK_MS = 7 * 86_400_000
 OFFLINE_GAP_MS = 60_000
+BUSY_SECONDS = 0.5
+MARKETS = {"BTC-PERP": "BTC", "ETH-PERP": "ETH"}
+"""What the prediction model calls each market. Everything else here is gold."""
 
 
 class Engine:
@@ -67,6 +73,7 @@ class Engine:
         self.setups: dict[str, Setup] = {}
         self.walls: dict[str, list[dict[str, float | str | int]]] = {}
         self.checked: dict[int, int] = {}
+        self.desk = Desk()
         self.cot: list[cftc.CotWeek] = []
         self.cot_error = ""
         self.ranges: dict[str, forecast.RangeModel] = {}
@@ -82,6 +89,7 @@ class Engine:
         self._frames: dict[tuple[str, str], tuple[int, Series]] = {}
         self._plans: dict[tuple[str, str], tuple[Analysis, list[dict[str, Any]]]] = {}
         self._insight: dict[tuple[str, str], tuple[Analysis, insight.Insight]] = {}
+        self._predictions: dict[str, tuple[Analysis, dict[str, Any] | None]] = {}
         self._seen_bar: dict[tuple[str, str], int] = {}
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._jobs: set[asyncio.Task[None]] = set()
@@ -102,6 +110,8 @@ class Engine:
                     history.recall(self.market_db, state, now_ms())
                     self._spawn(state.inst.symbol, OkxFeed(state, rest).run)
             self._spawn("cftc", self._cot_loop)
+            self._spawn("news", lambda: self.desk.read_news(self._http(), lambda: self.settings.read_news))
+            self._spawn("binance", lambda: self.desk.read_binance(self._http()))
             self._spawn("forecast", self._forecast_loop)
         self.restart_mt5()
         self._spawn("engine", self._loop)
@@ -156,10 +166,10 @@ class Engine:
         state = self.states["XAUUSD"] = MarketState(INSTRUMENTS["XAUUSD"])
         self._seen_bar = {k: v for k, v in self._seen_bar.items() if k[0] != "XAUUSD"}
         if not s.mt5_enabled or s.mt5_login is None:
-            state.message = "MT5 is not connected. You can connect it in Settings (Windows only)."
+            state.message = "MT5 is not connected. You can connect it under Connections (Windows only)."
             return
         state.message = "Connecting to MT5."
-        self._spawn("mt5", mt5_readonly.Mt5Feed(state, s.mt5_login, s.mt5_server, s.mt5_symbol).run)
+        self._spawn("mt5", mt5_readonly.Mt5Feed(state, s.mt5_login, s.mt5_server, s.mt5_symbol, self.keep_trades).run)
 
     async def _loop(self) -> None:
         while True:
@@ -260,8 +270,19 @@ class Engine:
             known = self._insight[symbol, timeframe] = (a, insight.look(a, self.states[symbol].inst))
         return known[1]
 
+    def prediction(self, symbol: str) -> dict[str, Any] | None:
+        """Where price should stay in the next hours, worked out once per closed 1-hour candle."""
+        a = self.analysis(symbol, "1h")
+        if a is None or self.states[symbol].inst.simulated:
+            return None
+        known = self._predictions.get(symbol)
+        if known is None or known[0] is not a:
+            market = MARKETS.get(symbol, "gold")
+            known = self._predictions[symbol] = (a, prediction.predict(a.context.s, a.context.frames, market))
+        return known[1]
+
     def _find_setups(self, state: MarketState, now: int) -> None:
-        symbol = state.inst.symbol
+        symbol, started = state.inst.symbol, time.monotonic()
         for timeframe in SETUP_TIMEFRAMES:
             rows = state.bars.get(timeframe)
             if not rows:
@@ -275,6 +296,9 @@ class Engine:
             end = last.ts + TIMEFRAMES[timeframe]
             if now < end + LATE_FRAMES_MS and not all(state.frame_ready(f, end) for f in FRAMES if state.bars.get(f)):
                 continue
+            if time.monotonic() - started > BUSY_SECONDS:
+                # Many candles close together. The rest follow a quarter second later, so stops are watched in between.
+                return
             self._seen_bar[key] = last.ts
             a = self.analysis(symbol, timeframe)
             if a is None:
@@ -314,6 +338,7 @@ class Engine:
             "floating": open_pnl,
             "equity": balance + open_pnl,
             "day_start": balance - self.ledger.trading_result_since(ledger, day_start(now)),
+            "week_start": balance - self.ledger.trading_result_since(ledger, now - WEEK_MS),
             "peak": max(balance + open_pnl, balance + self.ledger.fall_since(ledger, self.settings.drawdown_from_ts)),
             "open_risk": sum((t.open_risk for t in trades), ZERO),
             "open_trades": Decimal(len(trades)),
@@ -328,7 +353,8 @@ class Engine:
         state = self.states[setup.symbol]
         account = self.account(paper.ledger_for(state.inst), now)
         bars_status, note = state.bars_status(setup.timeframe, now)
-        events = tuple((r["ts"], r["name"]) for r in self.db.execute("SELECT ts, name FROM events ORDER BY ts"))
+        own = [(r["ts"], r["name"]) for r in self.db.execute("SELECT ts, name FROM events")]
+        events = tuple(sorted(own + self.desk.news.big()))
         return evaluate(
             GateInput(
                 now=now, inst=state.inst, settings=self.settings, system_errors=self.system_errors(now),
@@ -337,9 +363,11 @@ class Engine:
                 book_ok=state.book.usable, side=setup.side,
                 stop=to_decimal(setup.stop),
                 target=None if setup.target is None else to_decimal(setup.target), expires_ts=setup.expires_ts,
-                equity=account["equity"], day_start_equity=account["day_start"], open_risk=account["open_risk"],
+                equity=account["equity"], day_start_equity=account["day_start"],
+                week_start_equity=account["week_start"], open_risk=account["open_risk"],
                 open_trades=int(account["open_trades"]), peak_equity=account["peak"],
                 related_trade=self._related_trade(setup), events=events,
+                calendar_read=self.desk.news.covers(now),
             )
         )  # fmt: skip
 
@@ -697,6 +725,31 @@ class Engine:
         except BaseException:
             self.db.execute("ROLLBACK")
             raise
+
+    # --- the owner's own trades -------------------------------------------------------------------------
+    def import_trades(self, body: bytes) -> dict[str, int]:
+        """Adds the trades of an exported file. The same trade in two files is kept once. The file itself is not kept."""
+        rows, left_out = journal.parse(body)
+        return {"found": len(rows), "added": self.keep_trades(rows), "left_out": left_out}
+
+    def keep_trades(self, rows: Sequence[journal.OwnTrade]) -> int:
+        before = self.db.total_changes
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            self.db.executemany(
+                "INSERT OR IGNORE INTO own_trades VALUES (?,?,?,?,?,?,?,?,?,?)",
+                [(t.id, t.opened, t.closed, t.symbol, t.side, t.size, t.entry, t.exit, t.stop, t.net) for t in rows],
+            )
+            added = self.db.total_changes - before
+            self.db.execute("COMMIT")
+        except BaseException:
+            self.db.execute("ROLLBACK")
+            raise
+        return added
+
+    def own_trades(self) -> list[journal.OwnTrade]:
+        found = self.db.execute("SELECT * FROM own_trades ORDER BY closed, id")
+        return [journal.OwnTrade(*tuple(r)[1:]) for r in found]
 
     @staticmethod
     def save_mt5_password(login: int, password: str) -> None:

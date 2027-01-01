@@ -18,17 +18,36 @@ from marketmind.core.types import Side
 from marketmind.engine.analysis import Analysis
 from marketmind.features.volatility import SQUEEZE_RANK
 from marketmind.research import backtest
+from marketmind.strategy import high_win
 from marketmind.strategy import score as scorer
-from marketmind.strategy.signals import HALF_AT, RANGE_BARS, STOP_ATR, STRATEGIES, Params, breakouts
+from marketmind.strategy.signals import (
+    HALF_AT,
+    RANGE_BARS,
+    STOP_ATR,
+    STRATEGIES,
+    Params,
+    breakouts,
+    judged,
+    needed,
+)
 
 LONG_CHECK = Path(backtest.__file__).with_name("long_check.json")
 SHOWN_TRADES = 60
+AHEAD = 0.03
+"""An average below this many R is nothing: one slightly worse price would eat it."""
 
 
 @cache
 def long_check() -> dict[str, Any]:
     result: dict[str, Any] = json.loads(LONG_CHECK.read_text(encoding="utf-8"))
     return result
+
+
+@cache
+def win_dial() -> dict[str, Any]:
+    """The same signals closed at different targets: how the share of wins and the money change together."""
+    found: dict[str, Any] = json.loads(LONG_CHECK.with_name("win_dial.json").read_text(encoding="utf-8"))
+    return found
 
 
 def market_group(inst: Instrument) -> str:
@@ -45,9 +64,9 @@ def checked(strategy: str, inst: Instrument) -> dict[str, Any]:
 
 
 def earned(strategy: str, inst: Instrument) -> bool:
-    """Whether the long check left the idea ahead even at the low end of its range, and ahead at this market's costs."""
+    """Whether the long check left the idea ahead at the low end of its range, and clearly ahead at this market's costs."""
     found = long_check()["ideas"][strategy]
-    return bool(found["all"]["low"] > 0 and found["groups"][market_group(inst)]["mean_r"] > 0)
+    return bool(found["all"]["low"] > 0 and found["groups"][market_group(inst)]["mean_r"] >= AHEAD)
 
 
 def score(r: Sequence[float]) -> dict[str, float | int | None]:
@@ -84,6 +103,25 @@ def _smart(a: Analysis, atr: float) -> tuple[str, list[dict[str, Any]]]:
 
 def _trend(a: Analysis, atr: float) -> tuple[str, list[dict[str, Any]]]:
     return _range(a, atr, 0.0)
+
+
+def _high_win(a: Analysis, atr: float) -> tuple[str, list[dict[str, Any]]]:
+    s, gap, bars = a.context.s, STOP_ATR * atr, high_win.RANGES[0]
+    high, low = float(s.high[-bars:].max()), float(s.low[-bars:].min())
+    levels = [_level(Side.LONG, high, high - gap, high_win.TARGET), _level(Side.SHORT, low, low + gap, high_win.TARGET)]
+    return f"Waiting for a close outside the last {bars} candles, or a short dip, that the scorers like.", levels
+
+
+def _last_liked(a: Analysis) -> dict[str, Any] | None:
+    """The newest breakout or dip, and what the two scorers said about it."""
+    found = judged(a.context)
+    if not found:
+        return None
+    i, way, family, said = max(found, key=lambda x: (x[0], x[3]))
+    return {
+        "ts": int(a.context.s.ts[i]) + a.context.timeframe_ms, "side": Side.LONG if way > 0 else Side.SHORT, "score": said,
+        "needed": needed(family), "liked": said >= needed(family), "price": float(a.context.s.close[i]), "reasons": [],
+    }  # fmt: skip
 
 
 def _last_break(a: Analysis) -> dict[str, Any] | None:
@@ -136,7 +174,10 @@ def _sweep(a: Analysis, atr: float) -> tuple[str, list[dict[str, Any]]]:
     ]
 
 
-WAITING = {"smart_breakout": _smart, "trend_follow": _trend, "squeeze_breakout": _squeeze, "sweep_reversal": _sweep}
+WAITING = {
+    "smart_breakout": _smart, "trend_follow": _trend, "high_win_rate": _high_win, "squeeze_breakout": _squeeze,
+    "sweep_reversal": _sweep,
+}  # fmt: skip
 
 
 def plans(a: Analysis, inst: Instrument) -> list[dict[str, Any]]:
@@ -164,17 +205,18 @@ def plans(a: Analysis, inst: Instrument) -> list[dict[str, Any]]:
             for t in [*results, *([running] if running else [])]
         ]  # fmt: skip
         scored = s.scored
-        judged = np.flatnonzero(ctx.votes_known) if scored else np.arange(len(ts))
+        seen = np.flatnonzero(ctx.votes_known) if scored else np.arange(len(ts))
         if scored and newest is None:
             newest = _last_break(a)
+        last = _last_liked(a) if s.id == "high_win_rate" else newest
         out.append(
             {
                 "id": s.id, "name": s.name, "idea": s.idea, "fits": True, "timeframes": s.timeframes,
                 "text": "In a trade now, by its own rule." if running else text, "levels": [] if running else levels,
                 "signal": fresh is not None,
                 "running": rows[-1] if running else None, "trades": rows[: len(results)][-SHOWN_TRADES:],
-                "score": score([t.r for t in results]), "since": int(ts[judged[0]]) if len(judged) else None,
-                "auto": earned(s.id, inst), "last_break": newest if scored else None,
+                "score": score([t.r for t in results]), "since": int(ts[seen[0]]) if len(seen) else None,
+                "auto": earned(s.id, inst), "last_break": last if scored else None,
                 "long_check": checked(s.id, inst),
             }
         )  # fmt: skip

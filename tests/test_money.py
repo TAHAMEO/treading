@@ -83,7 +83,8 @@ def good_input(**changes) -> GateInput:
         now=WED, inst=PERP, settings=Settings(news_checked_day="2025-10-15"), system_errors=(),
         quote=Quote(D(3000), D("3000.1"), WED - 100), bars_ok=True, bars_note="", book_ok=True,
         side=Side.LONG, stop=D(2970), target=D(3060), expires_ts=WED + 1000, equity=D(10_000),
-        day_start_equity=D(10_000), open_risk=D(0), open_trades=0, peak_equity=D(10_000), related_trade="", events=(),
+        day_start_equity=D(10_000), week_start_equity=D(10_000), open_risk=D(0),
+        open_trades=0, peak_equity=D(10_000), related_trade="", events=(),
     )  # fmt: skip
     return replace(base, **changes)
 
@@ -92,7 +93,7 @@ def test_everything_in_order_is_eligible():
     r = evaluate(good_input())
     assert r.verdict is Verdict.ELIGIBLE, r.primary
     assert r.primary is None and r.size and r.size.ok and r.entry == D("3000.2")
-    assert [c.order for c in r.checks] == sorted(c.order for c in r.checks) and len(r.checks) == 18
+    assert [c.order for c in r.checks] == sorted(c.order for c in r.checks) and len(r.checks) == 19
 
 
 S = Settings(news_checked_day="2025-10-15")
@@ -113,8 +114,9 @@ FAILURES = [
     ({"stop": D(3001)}, "LEVELS_VALID"),
     ({"target": D(3000)}, "LEVELS_VALID"),
     ({"stop": D(2995)}, "COST_SHARE"),
-    ({"equity": D("0.5"), "day_start_equity": D("0.5")}, "POSITION_SIZE"),
+    ({"equity": D("0.5"), "day_start_equity": D("0.5"), "week_start_equity": D("0.5")}, "POSITION_SIZE"),
     ({"equity": D(9_800)}, "DAILY_LOSS"),
+    ({"equity": D(9_500), "day_start_equity": D(9_500)}, "WEEKLY_LOSS"),
     ({"open_risk": D(190)}, "OPEN_RISK"),
     ({"open_trades": 3}, "OPEN_TRADES"),
     ({"peak_equity": D("11111.2")}, "DRAWDOWN"),
@@ -156,7 +158,7 @@ def test_a_crash_in_any_check_blocks(monkeypatch, position):
 
 
 @pytest.mark.parametrize("bad", ["NaN", "Infinity", "-Infinity", "0", "-1"])
-@pytest.mark.parametrize("field", ["stop", "target", "equity", "day_start_equity", "open_risk"])
+@pytest.mark.parametrize("field", ["stop", "target", "equity", "day_start_equity", "week_start_equity", "open_risk"])
 def test_odd_numbers_never_pass(field, bad):
     if field == "open_risk" and bad == "0":
         pytest.skip("a normal value")

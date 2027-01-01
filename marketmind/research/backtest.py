@@ -53,7 +53,9 @@ def make_context(bars: Sequence[Bar], timeframe: str, frames: Mapping[str, Serie
     s = volatility.to_series(bars)
     v = volatility.compute(s)
     events, _ = structure.compute(s, v.atr, TIMEFRAMES[timeframe])
-    return Context(s, v, events, TIMEFRAMES[timeframe], score.votes(s.ts + TIMEFRAMES[timeframe], frames or {}))
+    frames = frames or {}
+    votes = score.votes(s.ts + TIMEFRAMES[timeframe], frames)
+    return Context(s, v, events, TIMEFRAMES[timeframe], votes, frames=frames)
 
 
 def simulate(

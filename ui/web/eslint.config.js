@@ -24,5 +24,5 @@ export default ts.config(
       "jsx-a11y/no-noninteractive-tabindex": "off",
     },
   },
-  { files: ["**/*.{ts,js}"], ignores: ["src/**"], extends: [ts.configs.disableTypeChecked], languageOptions: { parser: ts.parser, globals: { process: "readonly", window: "readonly", document: "readonly", sessionStorage: "readonly", localStorage: "readonly" } } },
+  { files: ["**/*.{ts,js}"], ignores: ["src/**"], extends: [ts.configs.disableTypeChecked], languageOptions: { parser: ts.parser, globals: { Buffer: "readonly", process: "readonly", window: "readonly", document: "readonly", sessionStorage: "readonly", localStorage: "readonly" } } },
 );

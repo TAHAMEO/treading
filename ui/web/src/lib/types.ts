@@ -15,17 +15,17 @@ export interface Instrument {
   channels: Channel[]; closes: number[]; forecast: Forecast | null; market_open: boolean; costs: { name: string; fee_bps: string; slippage: string; assumed_spread: string; holding_bps_per_8h: string };
 }
 export interface Settings {
-  risk_per_trade_pct: string; max_daily_loss_pct: string; max_open_risk_pct: string; max_open_trades: number; max_drawdown_pct: string; drawdown_from_ts: number; one_per_group: boolean; auto_idea: "smart_breakout" | "trend_follow"; gold_costs: "okx" | "broker"; max_cost_share_pct: string; max_leverage: string; news_block_minutes: number;
+  risk_per_trade_pct: string; max_daily_loss_pct: string; max_weekly_loss_pct: string; max_open_risk_pct: string; max_open_trades: number; max_drawdown_pct: string; drawdown_from_ts: number; one_per_group: boolean; auto_idea: "smart_breakout" | "trend_follow" | "high_win_rate"; read_news: boolean; gold_costs: "okx" | "broker"; max_cost_share_pct: string; max_leverage: string; news_block_minutes: number;
   kill_switch: boolean; auto_paper: boolean; crypto_paper_trading: boolean; record_market_data: boolean; news_checked_day: string; mt5_enabled: boolean; mt5_login: number | null; mt5_server: string; mt5_symbol: string;
 }
-export interface Account { balance: string; floating: string; equity: string; day_start: string; peak: string; open_risk: string; open_trades: string }
+export interface Account { balance: string; floating: string; equity: string; day_start: string; week_start: string; peak: string; open_risk: string; open_trades: string }
 export interface Notice { id: string; ts: number; kind: string; text: string }
 export interface Job { running: boolean; text: string; error: string }
 export interface AlertRow { id: number; symbol: string; above: number; price: string; created_ts: number; fired_ts: number | null }
 export interface NewsEvent { id: number; ts: number; name: string }
 export interface Overview {
   now: number; version: string; settings: Settings; instruments: Instrument[]; accounts: { PAPER: Account; PRACTICE: Account }; setups: number; system_errors: string[]; sessions: string[];
-  gold_open: boolean; news_checked: boolean; events: NewsEvent[]; alerts: AlertRow[]; job: Job; notices: Notice[]; online: boolean;
+  gold_open: boolean; news_checked: boolean; news_by_app: boolean; next_news: { ts: number; name: string } | null; events: NewsEvent[]; alerts: AlertRow[]; job: Job; notices: Notice[]; online: boolean;
 }
 export interface StructureEvent { kind: string; direction: Dir; event_ts: number; confirm_ts: number; price: number; low: number | null; high: number | null; ended_ts: number | null }
 export interface ChartData {
@@ -111,10 +111,50 @@ export interface Study {
 }
 /** One line per finished test. The full test is loaded only when it is opened. */
 export interface StudyLine { id: number; ts: number; symbol: string; cost_symbol: string; strategy: string; timeframe: string; verdict: ResearchVerdict; chance_real: number | null; trades: number; mean_r: number | null; low: number | null; high: number | null }
-export interface Research { data: { symbol: string; name: string; bars: number; first_ts: number | null; last_ts: number | null }[]; results: StudyLine[]; strategies: Idea[]; trials: number; job: Job; long_check: LongCheck }
+export interface Research { data: { symbol: string; name: string; bars: number; first_ts: number | null; last_ts: number | null }[]; results: StudyLine[]; strategies: Idea[]; trials: number; job: Job; long_check: LongCheck; dial: Dial }
 export interface LargeTraders { error: string; rank: number | null; weeks: [ts: number, long: number, short: number, net: number, oi: number][] }
 export interface Diagnostics {
   now: number; version: string; system: string; python: string; uptime_ms: number; loop_ms: number; system_errors: string[]; tasks: { name: string; running: boolean }[];
   feeds: { symbol: string; name: string; connected: boolean; message: string; book: string; gaps: number; trades: number; quote_age_ms: number | null }[];
   recording: { files: number; bytes: number; problem: string }; database_bytes: number; crashes: string[]; log: { ts: number; level: string; where: string; msg: string }[];
 }
+
+/* News, prediction, risk, own trades and other platforms */
+export interface Effect { what: string; n: number; move_pct: number; usual_pct: number; times: number; surprises?: number; against?: number; goes_on?: number }
+export interface CalendarRow { ts: number; name: string; country: string; impact: string; forecast: string; previous: string; stops: boolean; effect: Effect | null }
+export interface HeadlineRow { ts: number; title: string; source: string; link: string; tone: -1 | 0 | 1; guess: boolean; reasons: { text: string; side: number }[] }
+export interface ToneSummary { headlines: number; up: number; down: number; silent: number; share_up: number | null; word: "UP" | "DOWN" | "MIXED" | "UNKNOWN"; reasons: { text: string; side: number; count: number }[] }
+export type NewsMarket = "gold" | "crypto";
+export interface News {
+  now: number; on: boolean; covered: boolean; confirmed: boolean; calendar_ts: number; headlines_ts: number; errors: Record<string, string>; block_minutes: number; calendar: CalendarRow[];
+  next: { ts: number; name: string; blocking: boolean } | null; headlines: Partial<Record<NewsMarket, HeadlineRow[]>>; summary: Partial<Record<NewsMarket, ToneSummary>>; mood: [ts: number, value: number, word: string][];
+  record: { headlines: number; days: number; same_day: number; next_day: number; always_up: number }; measured: string; own: NewsEvent[];
+}
+export interface PastGuess { ts: number; price: number; end: number; low: number; high: number; up: number | null; inside: boolean; right: boolean | null }
+export interface Horizon {
+  hours: number; until: number; up: number | null; low: number; half_low: number; half_high: number; high: number; tested: { moments: number; right: number; plain: number; sure_right: number; inside_half: number; inside_most: number; direction: number };
+  live: { moments: number; from: number | null; inside_most: number | null; inside_half: number | null; right?: number | null; last: PastGuess[] };
+}
+export interface Prediction { symbol: string; decimals: number; note: string; found: { made_ts: number; price: number; tested_on: string; horizons: Horizon[] } | null; big_news: { ts: number; name: string }[]; headlines: ToneSummary | null }
+export interface Need { win_rate: number; needed: number; average_win: number; average_loss: number; mean_r: number; low: number; high: number; trades: number; runs: { length: number; chance: number }[] }
+export interface Risk {
+  ledger: "PAPER" | "PRACTICE"; names: Record<string, string>; risk_per_trade_pct: string; equity: number; stake: number; stake_share: number | null; worth: number; leverage: number | null; bad_day: number | null; bad_day_share: number | null;
+  gaps: { move_pct: number; loss: number; share: number | null }[]; links: { a: string; b: string; link: number | null; hours: number }[]; limits: { name: string; used: string; limit: string; share: string | null; what: string }[];
+  positions: { market: string; name: string; side: Side; worth: number; at_stop: number; share: number | null }[]; ideas: Record<string, Need>;
+}
+export interface RealPosition { symbol: string; side: Side; size: number; entry: number; price: number; result: number }
+export interface Connections {
+  online: boolean;
+  binance: {
+    prices: { symbol: string; name: string; decimals: number; ours: number | null; bid: number; ask: number; gap_pct: number | null; same: boolean }[]; prices_ts: number; prices_error: string; has_key: boolean; account_error: string;
+    account: { checked_ts: number; balances: { asset: string; free: number; locked: number }[]; positions: (RealPosition & { closed_by_force_at: number })[]; results: { ts: number; symbol: string; kind: string; amount: number; asset: string }[]; notes: string[] } | null;
+  };
+  mt5: { on: boolean; connected: boolean; message: string; symbol: string; exness: boolean; account: { broker: string; currency: string; balance: number; equity: number; margin_level: number | null; symbol: string; positions: (RealPosition & { stop: number | null })[] } | null };
+}
+export interface Habit { name: string; trades: number; wins: number; total: number; win_rate: number | null; average: number | null; average_win: number | null; average_loss: number | null }
+export interface Review extends Omit<Habit, "name"> {
+  from: number; to: number; profit_factor: number | null; win_rate_low: number; win_rate_high: number; needed_win_rate: number | null; losing_run: number; biggest_fall: number; best: number; worst: number; without_stop: number | null; win_minutes: number | null; loss_minutes: number | null;
+  symbols: Habit[]; sides: Habit[]; hours: Habit[]; days: Habit[]; curve: [number, number][]; lessons: { kind: "good" | "bad" | "note"; text: string }[];
+}
+export interface OwnTrades { trades: { opened: number | null; closed: number; symbol: string; side: Side | ""; size: number | null; entry: number | null; exit: number | null; stop: number | null; net: number }[]; review: Review | null }
+export interface Dial { rows: { target: number; won: number; mean_r: number }[]; chosen: number; fresh: { markets: number; trades: number; won: number; mean_r: number; low: number; high: number } }
