@@ -1,8 +1,9 @@
-import { Download } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Download, Image as ImageIcon } from "lucide-react";
 import { type SubmitEvent, useMemo, useState } from "react";
 import { LineChart } from "../charts/line";
 import { Chip, Empty, Field, Panel, Result, Segmented, Skeleton, Stat } from "../design/components";
-import { useCommand, usePaper } from "../lib/api";
+import { post, useCommand, usePaper } from "../lib/api";
 import { atShort, money, price, quantity, r, share } from "../lib/format";
 import { useUi } from "../lib/store";
 import type { ClosedTrade, OpenTrade } from "../lib/types";
@@ -19,10 +20,26 @@ function Deposit({ ledger, first }: { ledger: string; first: boolean }) {
   return <form className="row" style={{ alignItems: "end" }} onSubmit={add}><Field label={first ? "Starting money, USD" : "Add money, USD"}><input required inputMode="decimal" pattern="[0-9]+(\.[0-9]+)?" value={v} onChange={(e) => setV(e.target.value)} /></Field><button className={`btn ${first ? "solid" : ""}`} disabled={busy}>Add</button></form>;
 }
 
-function Journal({ t }: { t: OpenTrade | ClosedTrade }) {
+function Journal({ t }: { t: ClosedTrade }) {
   const { send, busy } = useCommand();
   const [note, setNote] = useState(t.note);
-  return <form className="stack-2" onSubmit={(e) => { e.preventDefault(); void send("NOTE_TRADE", { trade_id: t.id, note }, "Note saved."); }}><p className="small muted">{t.reason}</p><Field label="Your note"><textarea maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What did you see? What would you do differently?" /></Field><button className="btn sm" style={{ justifySelf: "start" }} disabled={busy || note === t.note}>Save note</button></form>;
+  const [tags, setTags] = useState(t.tags);
+  const toast = useUi((x) => x.toast);
+  const client = useQueryClient();
+  const picture = async (file: File | undefined) => {
+    if (!file) return;
+    const a = await post(`picture/${String(t.id)}`, file);
+    toast(a.ok ? "ok" : "bad", a.ok ? "Picture saved." : (a.error ?? "That did not work."));
+    await client.invalidateQueries();
+  };
+  const risk = Number(t.risk), net = Number(t.net);
+  const plan = t.target && risk > 0 ? (Math.abs(Number(t.target) - Number(t.entry)) * Number(t.units)) / risk : null;
+  return <div className="cols two"><div className="stack-2"><h3>Planned and real</h3>
+    <div className="table-wrap"><table className="slim"><tbody><tr><td>Planned loss at the stop</td><td className="right num">{money(-risk)}</td></tr><tr><td>Real result</td><td className="right"><Result value={net} /></td></tr>{plan !== null && plan > 0 && <tr><td>Planned win at the target</td><td className="right num">{r(plan)}</td></tr>}<tr><td>Real result for 1 at risk</td><td className="right"><Result value={t.r} text={r(t.r)} /></td></tr></tbody></table></div>
+    {t.r < -1.15 && <p className="small"><Chip tone="warn">Worse than planned</Chip> It lost more than the stop allowed for, because price jumped or costs were higher.</p>}
+    <div className="stack-2"><h3>Picture</h3>{t.picture ? <><a href={`/api/picture/${String(t.id)}`} target="_blank" rel="noopener noreferrer"><img className="shot" src={`/api/picture/${String(t.id)}`} alt="What you saved for this trade" /></a><button className="btn sm" style={{ justifySelf: "start" }} disabled={busy} onClick={() => void send("REMOVE_PICTURE", { trade_id: t.id }, "Picture removed.")}>Remove the picture</button></> : <label className="btn sm" style={{ justifySelf: "start" }}>Add a picture<input type="file" className="sr" accept="image/png,image/jpeg" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; void picture(f); }} /></label>}<p className="tiny faint">PNG or JPEG, up to 4 MB. It stays on this computer.</p></div></div>
+    <div className="stack-2"><form className="stack-2" onSubmit={(e) => { e.preventDefault(); void send("NOTE_TRADE", { trade_id: t.id, note }, "Note saved."); }}><p className="small muted">{t.reason}</p><Field label="Your note"><textarea maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What did you see? What would you do differently?" /></Field><button className="btn sm" style={{ justifySelf: "start" }} disabled={busy || note === t.note}>Save note</button></form>
+      <form className="stack-2" onSubmit={(e) => { e.preventDefault(); void send("TAG_TRADE", { trade_id: t.id, tags: tags.split(",").map((x) => x.trim()).filter(Boolean) }, "Labels saved."); }}><Field label="Labels" hint="For example: followed plan, too early, news. Split them with commas."><input maxLength={200} value={tags} onChange={(e) => setTags(e.target.value)} /></Field><div className="row wrap">{["followed plan", "too early", "too late", "moved stop", "bored"].map((x) => <button key={x} type="button" className="btn sm pill" onClick={() => setTags([...new Set([...tags.split(",").map((y) => y.trim()).filter(Boolean), x])].join(", "))}>{x}</button>)}</div><button className="btn sm" style={{ justifySelf: "start" }} disabled={busy || tags === t.tags}>Save labels</button></form></div></div>;
 }
 
 function Open({ trades }: { trades: OpenTrade[] }) {
@@ -44,7 +61,7 @@ function Closed({ trades }: { trades: ClosedTrade[] }) {
     <>
       <div className="table-wrap" style={{ maxHeight: 420, overflow: "auto" }} tabIndex={0} role="region" aria-label="Finished trades"><table>
         <thead><tr><th>Trade</th><th>Closed</th><th>Why</th><th className="right">Entry</th><th className="right">Exit</th><th className="right">Costs</th><th className="right">Result, USD</th><th className="right">Result</th><th /></tr></thead>
-        <tbody>{trades.map((x) => <tr key={x.id} aria-selected={x.id === open}><td><SideWord side={x.side} /> {x.name}<div className="tiny faint">{IDEA_NAMES[x.strategy] ?? x.strategy}, {x.timeframe}</div></td><td className="num faint">{atShort(x.closed_ts)}</td><td>{EXIT[x.exit_reason] ?? x.exit_reason}{x.half_ts > 0 && <div className="tiny faint">Half closed early</div>}</td><td className="right num">{price(x.entry, x.decimals)}</td><td className="right num">{price(x.exit, x.decimals)}</td><td className="right num">{money(x.costs)}</td><td className="right"><Result value={x.net} /></td><td className="right"><Result value={x.r} text={r(x.r)} /></td><td className="right"><button className="btn sm" aria-expanded={x.id === open} onClick={() => setOpen(x.id === open ? null : x.id)}>{x.note ? "Note" : "Add note"}</button></td></tr>)}</tbody>
+        <tbody>{trades.map((x) => <tr key={x.id} aria-selected={x.id === open}><td><SideWord side={x.side} /> {x.name}<div className="tiny faint">{IDEA_NAMES[x.strategy] ?? x.strategy}, {x.timeframe}</div></td><td className="num faint">{atShort(x.closed_ts)}</td><td>{EXIT[x.exit_reason] ?? x.exit_reason}{x.half_ts > 0 && <div className="tiny faint">Half closed early</div>}{x.tags && <div className="tiny faint">{x.tags.replaceAll(",", ", ")}</div>}</td><td className="right num">{price(x.entry, x.decimals)}</td><td className="right num">{price(x.exit, x.decimals)}</td><td className="right num">{money(x.costs)}</td><td className="right"><Result value={x.net} /></td><td className="right"><Result value={x.r} text={r(x.r)} /></td><td className="right"><button className="btn sm" aria-expanded={x.id === open} onClick={() => setOpen(x.id === open ? null : x.id)}>{x.note ? "Note" : "Add note"}{x.picture && <ImageIcon size={12} aria-label="has a picture" />}</button></td></tr>)}</tbody>
       </table></div>
       {t && <div style={{ padding: 16, borderTop: "1px solid var(--line)" }}><Journal key={t.id} t={t} /></div>}
     </>

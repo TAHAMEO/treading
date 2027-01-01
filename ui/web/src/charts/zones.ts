@@ -5,6 +5,8 @@ import type { Palette } from "./canvas";
 /** A trade drawn on the chart: still waited for, open now, or finished. */
 export interface TradeBox { kind: "wait" | "open" | "past"; side: Side; from: number | null; to: number | null; entry: number; stop: number; target: number | null; half: number | null; exit: number | null; r: number | null; label: string; stopLabel: string }
 export interface Shade { from: number; to: number; low: number; high: number; up: boolean }
+/** Where price should end, for each time ahead: the 80% and 50% ranges and the middle. Starts at one price and opens like a fan. */
+export interface Fan { from: number; price: number; points: { ts: number; low: number; half_low: number; mid: number; half_high: number; high: number }[] }
 interface Look { p: Palette; risk: string; gain: string; up: string; down: string; format: (v: number) => string }
 
 const LINE_HEIGHT = 14;
@@ -44,9 +46,11 @@ export class TradeZones implements ISeriesPrimitive {
   private boxes: TradeBox[] = [];
   private shades: Shade[] = [];
   private look: Look | null = null;
+  private fan: Fan | null = null;
   attached(p: SeriesAttachedParameter) { this.at = p; }
   detached() { this.at = null; }
-  update(bars: { times: number[]; ranges: [number, number][] }, boxes: TradeBox[], shades: Shade[], look: Look) {
+  update(bars: { times: number[]; ranges: [number, number][] }, boxes: TradeBox[], shades: Shade[], look: Look, fan: Fan | null = null) {
+    this.fan = fan;
     this.times = bars.times;
     this.ranges = bars.ranges;
     this.boxes = boxes;
@@ -68,6 +72,13 @@ export class TradeZones implements ISeriesPrimitive {
   private x(ts: number): number {
     return this.at?.chart.timeScale().logicalToCoordinate(indexAt(this.times, ts) as Logical) ?? -1e4;
   }
+  /** The same, but also past the newest candle, where no candle stands yet. */
+  private ahead(ts: number): number {
+    const last = this.times.length - 1, end = this.times[last] ?? 0;
+    const step = last > 0 ? end - this.times[last - 1]! : 1;
+    if (ts <= end) return this.x(ts);
+    return this.x(end) + ((ts - end) / step) * (this.at?.chart.timeScale().options().barSpacing ?? 8);
+  }
   private y(price: number): number | null { return this.at?.series.priceToCoordinate(price) ?? null; }
 
   private fill(g: CanvasRenderingContext2D, x0: number, x1: number, a: number, b: number, color: string) {
@@ -84,7 +95,36 @@ export class TradeZones implements ISeriesPrimitive {
     return [b.from === null ? last + spacing : this.x(b.from), b.to === null ? width : this.x(b.to)];
   }
 
+  private cone(g: CanvasRenderingContext2D, look: Look) {
+    const f = this.fan;
+    if (!f?.points.length) return;
+    const x0 = this.ahead(f.from), y0 = this.y(f.price);
+    if (y0 === null) return;
+    const path = (up: "high" | "half_high", down: "low" | "half_low", strength: number) => {
+      g.beginPath();
+      g.moveTo(x0, y0);
+      for (const q of f.points) g.lineTo(this.ahead(q.ts), this.y(q[up]) ?? y0);
+      for (const q of [...f.points].reverse()) g.lineTo(this.ahead(q.ts), this.y(q[down]) ?? y0);
+      g.closePath();
+      g.globalAlpha = strength;
+      g.fillStyle = look.p.lab;
+      g.fill();
+      g.globalAlpha = 1;
+    };
+    path("high", "low", 0.1);
+    path("half_high", "half_low", 0.16);
+    g.strokeStyle = look.p.lab;
+    g.lineWidth = 1.5;
+    g.setLineDash([2, 3]);
+    g.beginPath();
+    g.moveTo(x0, y0);
+    for (const q of f.points) g.lineTo(this.ahead(q.ts), this.y(q.mid) ?? y0);
+    g.stroke();
+    g.setLineDash([]);
+  }
+
   private below(g: CanvasRenderingContext2D, width: number, look: Look) {
+    this.cone(g, look);
     for (const s of this.shades) this.fill(g, this.x(s.from), this.x(s.to), s.low, s.high, s.up ? look.up : look.down);
     for (const b of this.boxes) {
       if (b.kind === "past") continue;

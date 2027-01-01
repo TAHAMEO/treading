@@ -1,20 +1,22 @@
 import { AnimatePresence, motion } from "motion/react";
 import { History, Layers3, ListTree, SkipBack, SkipForward, StepBack, StepForward, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { PriceChart } from "../charts/price";
+import type { Fan } from "../charts/zones";
 import { Chip, Drawer, Note, Panel, Skeleton, StatusChip, Unavailable } from "../design/components";
 import { time } from "../design/motion";
-import { useChart, useEvidence, useIndicatorLines, useIndicators, useLive, usePaper, usePlan } from "../lib/api";
-import { atShort, price } from "../lib/format";
+import { useChart, useEvidence, useIndicatorLines, useIndicators, useLive, usePaper, usePlan, useReplay, useToday } from "../lib/api";
+import { atShort, price, share } from "../lib/format";
 import { type OverlayName, useUi } from "../lib/store";
 import type { ChartData, Instrument, Overview, StructureEvent } from "../lib/types";
 import { FramePicker } from "./Frames";
 import { IndicatorCard } from "./Indicators";
 import { boxes, chosen, pastBoxes, TradePlan } from "./Plan";
+import { SideWord } from "./Setups";
 import { EvidenceList, GroupSummary, useInstrument } from "./shared";
 
 const OVERLAYS: [OverlayName, string, boolean][] = [
-  ["plan", "Trade zones", false], ["past", "Past trades", false], ["bands", "Bollinger bands", false], ["structure", "Breaks and sweeps", false], ["averages", "Average lines", false], ["value", "Value area", false],
+  ["plan", "Trade zones", false], ["past", "Past trades", false], ["forecast", "Forecast", false], ["bands", "Bollinger bands", false], ["structure", "Breaks and sweeps", false], ["averages", "Average lines", false], ["value", "Value area", false],
   ["zones", "Gaps and order blocks", true], ["keltner", "Keltner channel", true], ["donchian", "Donchian channel", true],
 ];
 const CHART_HEIGHT = 600;
@@ -61,6 +63,26 @@ function Replay({ data, at, set }: { data: ChartData; at: number; set: (v: numbe
   );
 }
 
+/** What the ideas said at the replay moment, worked out again by the engine from candles that had closed by then. */
+function Then({ inst, at }: { inst: Instrument; at: number }) {
+  const { timeframe, idea: id } = useUi();
+  const moment = useDeferredValue(at);
+  const { data: d } = useReplay(inst.symbol, timeframe, moment);
+  const ideas = d?.symbol === inst.symbol && d.timeframe === timeframe ? d.ideas : undefined;
+  const idea = ideas?.find((x) => x.id === id) ?? ideas?.[0];
+  return (
+    <Panel title="What the app said then" help="replay">
+      {!ideas ? <Skeleton height={160} /> : !idea ? <p className="small muted">Too few candles before this moment.</p> : <div className="stack-2">
+        <div className="row between wrap"><strong>{idea.name}</strong><span className="small faint">{atShort(moment)}</span></div>
+        <p className="small">{idea.text}</p>
+        {idea.levels.map((l) => <p key={l.side} className="small"><SideWord side={l.side} /> <span className="num">{price(l.price, inst.decimals)}</span>, stop <span className="num">{price(l.stop, inst.decimals)}</span></p>)}
+        {idea.last_break && <p className="small muted">Newest breakout then: score {share(idea.last_break.score)}, it needed {share(idea.last_break.needed)}.</p>}
+        <p className="tiny faint">Worked out again from candles that had closed by then. Step forward to see what followed.</p>
+      </div>}
+    </Panel>
+  );
+}
+
 function ChartBody({ o, inst }: { o: Overview; inst: Instrument }) {
   const { timeframe, set, overlays, toggle, expert, drawer, idea: ideaId, indicator, indicatorOn } = useUi();
   const { data, isError } = useChart(inst.symbol, timeframe);
@@ -85,6 +107,12 @@ function ChartBody({ o, inst }: { o: Overview; inst: Instrument }) {
     const show = { plan: overlays.plan, past: overlays.past };
     return indicatorOn ? [...(row && overlays.past ? pastBoxes(row.trades, step, replay) : []), ...boxes(undefined, open, step, replay, show)] : boxes(idea?.fits ? idea : undefined, open, step, replay, show);
   }, [idea, open, step, replay, overlays.plan, overlays.past, indicatorOn, row]);
+  const coming = useToday().data?.forecasts[inst.symbol];
+  // Shown only where the next hours have room: on candles of a day one step is already further than the forecast.
+  const fan = useMemo((): Fan | null => {
+    const rows = [...(coming ?? [])].sort((a, b) => a.hours - b.hours);
+    return replay !== null || !overlays.forecast || !rows.length || timeframe === "1d" ? null : { from: rows[0]!.made_ts, price: rows[0]!.price, points: rows.map((x) => ({ ts: x.until_ts, low: x.low, half_low: x.half_low, mid: x.mid, half_high: x.half_high, high: x.high })) };
+  }, [coming, overlays.forecast, replay, timeframe]);
   const start = () => { const closed = data?.bars.filter((b) => b[6]) ?? []; const b = closed.at(-Math.min(100, closed.length - 31)); if (b && data) setReplay(b[0] + data.step); };
   const known = data?.events.filter((e) => replay === null || e.confirm_ts <= replay) ?? [];
   return (
@@ -111,8 +139,8 @@ function ChartBody({ o, inst }: { o: Overview; inst: Instrument }) {
         {replay !== null && data && <><div className="banner" role="status" style={{ position: "static" }}><History size={16} /><strong>REPLAY: historical view.</strong> Nothing after {atShort(replay)} is shown.</div><Replay data={data} at={replay} set={setReplay} /></>}
         {isError ? <Unavailable status="NOT_CONNECTED" text="MarketMind is not answering." /> : !data ? <Skeleton height={CHART_HEIGHT + 36}>Loading candles</Skeleton> : data.bars.length === 0 ? <Unavailable status={data.status} text={data.text} /> : (
           <>{replay === null && data.status !== "VERIFIED" && <div style={{ padding: 12 }}><Note tone="warn">{data.text}</Note></div>}
-            <PriceChart data={data} minute={minute} height={CHART_HEIGHT} decimals={inst.decimals} replay={replay} levels={levels} trades={trades} indicator={lines} />
-            <div className="legend" style={{ padding: "10px 16px" }}>{overlays.plan && replay === null && !indicatorOn && <><span><i style={{ background: "var(--bad-soft)", outline: "1px solid var(--bad)" }} />At risk, entry to stop</span><span><i style={{ background: "var(--ok-soft)", outline: "1px solid var(--ok)" }} />Entry to target, or to where half is closed</span></>}{overlays.past && <><span><i className="line" style={{ background: "var(--up)" }} />Past trade that won</span><span><i className="line" style={{ background: "var(--down)" }} />Past trade that lost</span></>}</div></>
+            <PriceChart data={data} minute={minute} height={CHART_HEIGHT} decimals={inst.decimals} replay={replay} levels={levels} trades={trades} indicator={lines} fan={fan} />
+            <div className="legend" style={{ padding: "10px 16px" }}>{overlays.plan && replay === null && !indicatorOn && <><span><i style={{ background: "var(--bad-soft)", outline: "1px solid var(--bad)" }} />At risk, entry to stop</span><span><i style={{ background: "var(--ok-soft)", outline: "1px solid var(--ok)" }} />Entry to target, or to where half is closed</span></>}{overlays.past && <><span><i className="line" style={{ background: "var(--up)" }} />Past trade that won</span><span><i className="line" style={{ background: "var(--down)" }} />Past trade that lost</span></>}{fan && <span><i style={{ background: "var(--lab)", opacity: 0.35 }} />Forecast: 8 of 10 cases, darker 5 of 10</span>}</div></>
         )}
       </Panel>
       <div className="stack">
@@ -121,7 +149,7 @@ function ChartBody({ o, inst }: { o: Overview; inst: Instrument }) {
           {data?.state && STATE[data.state] && replay === null && <p className="small" style={{ marginBottom: 12 }}>{STATE[data.state]}</p>}
           {evidence ? <GroupSummary groups={evidence.groups} /> : <Skeleton height={90} />}
         </Panel>
-      </div></div>{indicatorOn ? <IndicatorCard d={lab} inst={inst} names={lines && Object.keys(lines.lines)} /> : <TradePlan o={o} inst={inst} plan={plan} open={open} />}</div>
+      </div></div>{indicatorOn ? <IndicatorCard d={lab} inst={inst} names={lines && Object.keys(lines.lines)} /> : replay !== null ? <Then inst={inst} at={replay} /> : <TradePlan o={o} inst={inst} plan={plan} open={open} />}</div>
       <Drawer open={drawer} onClose={() => set({ drawer: false })} title={`Evidence, ${inst.name}, ${timeframe}`}>
         {evidence ? <div className="stack"><p className="small muted">Live view. Background only: it does not decide whether a trade is allowed.</p><GroupSummary groups={evidence.groups} /><EvidenceList readings={evidence.readings} /></div> : <Skeleton height={200} />}
       </Drawer>

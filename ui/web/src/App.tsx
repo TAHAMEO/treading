@@ -1,24 +1,30 @@
 import { AnimatePresence, LayoutGroup, motion, MotionConfig } from "motion/react";
 import { Command } from "cmdk";
-import { BookOpen, CandlestickChart, FlaskConical, Gauge, GraduationCap, Home as HomeIcon, Layers, ListChecks, type LucideIcon, Moon, Newspaper, NotebookPen, OctagonX, Plug, Search, Settings as SettingsIcon, ShieldCheck, Sun, Telescope, WifiOff } from "lucide-react";
+import { Activity, BookOpen, CandlestickChart, FlaskConical, Gauge, GraduationCap, FileBarChart, Home as HomeIcon, Layers, ListChecks, type LucideIcon, MessageCircleQuestion, Moon, Newspaper, NotebookPen, OctagonX, Plug, Rocket, Search, Settings as SettingsIcon, ShieldCheck, Sun, Telescope, WifiOff } from "lucide-react";
 import { Component, Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { Chip, LiveNumber, Modal, Note, StatusChip, ToastCard } from "./design/components";
 import { SLIDE, spring, time } from "./design/motion";
 import { useCommand, useOverview } from "./lib/api";
-import { price } from "./lib/format";
+import { atMinute, price, setZone } from "./lib/format";
+import { speak, t } from "./words/say";
 import { type Screen, useUi } from "./lib/store";
 import { TIMES } from "./lib/times";
 import type { Instrument, Overview } from "./lib/types";
+import { AskScreen } from "./screens/Ask";
+import { ChallengeScreen } from "./screens/Challenge";
 import { ChartScreen } from "./screens/Chart";
 import { ConnectionsScreen } from "./screens/Connections";
+import { FirstRun } from "./screens/FirstRun";
 import { FlowScreen } from "./screens/Flow";
 import { Gallery } from "./screens/Gallery";
+import { HealthScreen } from "./screens/Health";
 import { HomeScreen } from "./screens/Home";
 import { IndicatorsScreen } from "./screens/Indicators";
 import { NewsScreen } from "./screens/News";
 import { PaperScreen } from "./screens/Paper";
 import { PredictionScreen } from "./screens/Prediction";
 import { RecordsScreen } from "./screens/Records";
+import { ReportsScreen } from "./screens/Reports";
 import { ResearchScreen } from "./screens/Research";
 import { RiskScreen } from "./screens/Risk";
 import { SettingsScreen } from "./screens/Settings";
@@ -27,14 +33,16 @@ import { TradesScreen } from "./screens/Trades";
 
 const NAV: [Screen, string, LucideIcon][] = [
   ["home", "Home", HomeIcon], ["chart", "Chart", CandlestickChart], ["news", "News", Newspaper], ["prediction", "Prediction", Telescope], ["indicators", "Indicators", Gauge], ["flow", "Order flow", Layers],
-  ["setups", "Setups", ListChecks], ["paper", "Paper trading", NotebookPen], ["risk", "Risk", ShieldCheck],
-  ["trades", "My trades", GraduationCap], ["research", "Research", FlaskConical], ["records", "Records", BookOpen],
-  ["connections", "Connections", Plug], ["settings", "Settings", SettingsIcon],
+  ["setups", "Setups", ListChecks], ["paper", "Paper trading", NotebookPen], ["risk", "Risk", ShieldCheck], ["challenge", "20 to 100", Rocket],
+  ["ask", "Ask", MessageCircleQuestion], ["reports", "Reports", FileBarChart], ["trades", "My trades", GraduationCap], ["research", "Research", FlaskConical], ["records", "Records", BookOpen],
+  ["connections", "Connections", Plug], ["health", "Health", Activity], ["settings", "Settings", SettingsIcon],
 ];
 /** Small headings above the first screen of each group. */
-const GROUPS: Partial<Record<Screen, string>> = { home: "Look", setups: "Trade on paper", trades: "Learn", connections: "App" };
+/** The simple view leaves out what a beginner does not need. The screens still open through search. */
+const DEEP: Screen[] = ["indicators", "flow", "trades", "research", "records"];
+const GROUPS: Partial<Record<Screen, string>> = { home: "Look", setups: "Trade on paper", ask: "Learn", connections: "App" };
 const VIEW: Record<Screen, (p: { o: Overview }) => ReactNode> = {
-  home: HomeScreen, chart: ChartScreen, news: NewsScreen, prediction: PredictionScreen, indicators: IndicatorsScreen, flow: FlowScreen, setups: SetupsScreen, paper: PaperScreen, risk: RiskScreen, trades: TradesScreen, connections: ConnectionsScreen, research: ResearchScreen, records: RecordsScreen, settings: SettingsScreen, gallery: Gallery,
+  home: HomeScreen, chart: ChartScreen, news: NewsScreen, prediction: PredictionScreen, indicators: IndicatorsScreen, flow: FlowScreen, setups: SetupsScreen, paper: PaperScreen, risk: RiskScreen, trades: TradesScreen, connections: ConnectionsScreen, research: ResearchScreen, records: RecordsScreen, settings: SettingsScreen, gallery: Gallery, challenge: ChallengeScreen, ask: AskScreen, reports: ReportsScreen, health: HealthScreen,
 };
 
 /** A crash in one screen leaves the rest of the app working. */
@@ -87,26 +95,6 @@ function Palette({ o }: { o: Overview | undefined }) {
   );
 }
 
-const STEPS: [string, string][] = [
-  ["Look", "MarketMind shows live gold and crypto futures prices from a free public source. Nothing here needs an account."],
-  ["Practise", "Paper trades use made-up money. The app cannot place a real order anywhere: that code does not exist."],
-  ["Check", "Every number says where it comes from. If something is missing or late, the app says so. It never fills a gap with a guess."],
-];
-function Welcome() {
-  const { welcomed, set, go } = useUi();
-  const done = () => set({ welcomed: true });
-  return (
-    <Modal open={!welcomed} onClose={done} label="Welcome">
-      <div className="stack" style={{ padding: 28 }}>
-        <h1>Welcome to MarketMind</h1>
-        {STEPS.map(([title, text]) => <div key={title}><h2>{title}</h2><p className="muted">{text}</p></div>)}
-        <p className="muted">Every panel has a small question mark that explains it in plain words. Ctrl+K finds anything.</p>
-        <div className="row"><button className="btn solid" onClick={() => { done(); set({ symbol: "DEMO-GOLD", account: "PRACTICE" }); go("chart"); }}>Start with practice data</button><button className="btn" onClick={done}>Go to live prices</button></div>
-      </div>
-    </Modal>
-  );
-}
-
 const LAUNCH_MS = 1000;
 function Launch() {
   const [show, setShow] = useState(() => !sessionStorage.getItem("mm-launched") && useUi.getState().motion && !matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -130,6 +118,17 @@ function Launch() {
   );
 }
 
+/** Only when the owner asked for it, and only while the page is not in front. */
+function onDesktop(text: string, wanted: boolean) {
+  if (wanted && document.hidden && "Notification" in window && Notification.permission === "granted") new Notification("MarketMind", { body: t(text), icon: "/icon.svg" });
+}
+
+function ZoneClock({ now }: { now: number }) {
+  const { zone, set } = useUi();
+  const other = zone === "PKT" ? "UTC" : "PKT";
+  return <button className="btn sm clock num" title={`Show times in ${other}`} aria-label={`Time ${atMinute(now)} ${zone}. Show times in ${other}`} onClick={() => set({ zone: other })}>{atMinute(now)} <span className="faint">{zone}</span></button>;
+}
+
 export function App() {
   const ui = useUi();
   const { data: o, isError } = useOverview();
@@ -137,12 +136,21 @@ export function App() {
   const inst = o?.instruments.find((i) => i.symbol === ui.symbol) ?? o?.instruments[0];
   const seen = useRef<Set<string> | null>(null);
 
+  const saved = o?.settings.language;
+  const ready = o?.settings.setup_done === true;
+  // Before the first setup is finished, the choice on its first page counts. After that, the saved setting does.
+  useEffect(() => { if (saved && ready) useUi.setState({ language: saved }); }, [saved, ready]);
+  // Set while drawing, because every time and text below is written with them.
+  setZone(ui.zone);
+  speak(ui.language);
+
   useEffect(() => {
     const root = document.documentElement;
+    root.lang = ui.language === "ur" ? "ur-Latn" : "en";
     root.dataset.theme = ui.theme;
     root.dataset.accent = ui.accent;
     root.dataset.motion = ui.motion ? "on" : "off";
-  }, [ui.theme, ui.motion, ui.accent]);
+  }, [ui.theme, ui.motion, ui.accent, ui.language]);
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -158,26 +166,27 @@ export function App() {
     if (!o) return;
     // Notices from before the page was opened are not repeated as pop-ups.
     if (seen.current === null) { seen.current = new Set(o.notices.map((n) => n.id)); return; }
-    for (const n of o.notices) if (!seen.current.has(n.id)) { seen.current.add(n.id); toast(n.kind, n.text, n.id); }
+    for (const n of o.notices) if (!seen.current.has(n.id)) { seen.current.add(n.id); toast(n.kind, n.text, n.id); onDesktop(n.text, o.settings.desktop_notices); }
   }, [o, toast]);
 
   const View = VIEW[ui.screen];
   const problem = isError ? "MarketMind is not answering. Numbers on this page may be old. Check that its window is still open." : o?.system_errors[0];
   return (
     <MotionConfig reducedMotion={ui.motion ? "user" : "always"}>
-      <div className="app">
+      <div className="app" key={`${ui.language}${ui.zone}`}>
         <div className="brand"><img src="/icon.svg" width="26" height="26" alt="" /><span>MarketMind</span></div>
         <div className="top">
           {o && inst && <MarketPicker o={o} inst={inst} />}
           <div className="grow" />
           {o && <span className="small faint hide-small">{o.gold_open ? "Gold market open" : "Gold market closed"}{o.sessions.length > 0 && `, ${o.sessions.join(" and ")}`}</span>}
+          {o && <ZoneClock now={o.now} />}
           <button className="btn sm" onClick={() => ui.set({ palette: true })} aria-label="Search and commands"><Search size={14} /><span className="hide-small">Search</span><kbd className="faint hide-small">Ctrl K</kbd></button>
           <button className="icon-btn" aria-label={ui.theme === "dark" ? "Light theme" : "Dark theme"} title="Change theme" onClick={() => ui.set({ theme: ui.theme === "dark" ? "light" : "dark" })}>{ui.theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}</button>
           {o && <button className="btn sm danger" disabled={busy} aria-label={o.settings.kill_switch ? "Allow new trades" : "Stop trading"} aria-pressed={o.settings.kill_switch} onClick={() => void send("UPDATE_SETTINGS", { changes: { kill_switch: !o.settings.kill_switch } })}><OctagonX size={14} /><span className="stop-label">{o.settings.kill_switch ? "Allow new trades" : "Stop trading"}</span></button>}
         </div>
         <LayoutGroup>
           <nav className="rail" aria-label="Screens">
-            {NAV.map(([id, name, Icon]) => (
+            {NAV.filter(([id]) => !o?.settings.simple_view || !DEEP.includes(id) || id === ui.screen).map(([id, name, Icon]) => (
               <Fragment key={id}>{GROUPS[id] && <span className="group">{GROUPS[id]}</span>}<button title={name} aria-label={name} aria-current={ui.screen === id ? "page" : undefined} onClick={() => ui.go(id)}>
                 {ui.screen === id && <motion.span layoutId="nav" className="active" transition={spring.snappy} />}
                 <Icon size={18} /><span className="label">{name}</span>{id === "setups" && !!o?.setups && <span className="count num">{o.setups}</span>}
@@ -197,7 +206,7 @@ export function App() {
       </div>
       <div className="toasts" aria-live="polite"><AnimatePresence>{ui.toasts.map((t) => <ToastCard key={t.id} kind={t.kind} text={t.text} onClose={() => ui.dismiss(t.id)} />)}</AnimatePresence></div>
       <Palette o={o} />
-      {o && <Welcome />}
+      {o && <FirstRun o={o} />}
       <Launch />
     </MotionConfig>
   );

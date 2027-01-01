@@ -20,12 +20,14 @@ function Claude() {
   const toast = useUi((x) => x.toast);
   const { data: c } = useQuery({ queryKey: ["claude"], queryFn: async () => (await (await fetch("/api/claude")).json()) as ClaudeInfo });
   const connect = async () => { const a = await post("claude", {}); toast(a.ok ? "ok" : "bad", a.ok ? "Done. Close Claude completely and open it again." : (a.error ?? "That did not work.")); await client.invalidateQueries({ queryKey: ["claude"] }); };
+  const leave = async () => { const a = await post("claude/disconnect", {}); toast(a.ok ? "ok" : "bad", a.ok ? "Claude is disconnected. Close Claude completely and open it again." : (a.error ?? "That did not work.")); await client.invalidateQueries({ queryKey: ["claude"] }); };
   const copy = (t: string) => void navigator.clipboard.writeText(t).then(() => toast("ok", "Copied."), () => toast("bad", "Copy did not work. Select the text instead."));
   return (
     <Panel title="Claude" help="claude" actions={c?.connected ? <Chip tone="ok">Connected</Chip> : <Chip>Not connected</Chip>}>
       {!c ? <Skeleton height={100} /> : <div className="stack">
         <p className="small muted">Claude can read prices, setups, news, predictions, risk, tests and your trades here, and explain them in your language. It cannot trade or change anything. What it reads is sent to Claude like any other message, including your own trades and the balances of connected accounts, if you ask about them.</p>
         {c.found && !c.connected && <button className="btn solid" style={{ justifySelf: "start" }} onClick={() => void connect()}>Connect Claude Desktop</button>}
+        {c.connected && <button className="btn sm" style={{ justifySelf: "start" }} onClick={() => void leave()}>Disconnect</button>}
         {!c.found && <p className="small">Claude Desktop was not found on this computer. Install it, open it once, then come back.</p>}
         <div className="stack-2"><h3>Things to ask</h3><ul className="small ask">{ASK.map((x) => <li key={x}><button className="link" onClick={() => copy(x)} title="Copy"><Copy size={12} aria-hidden="true" />{x}</button></li>)}</ul></div>
         <details><summary>Set it up by hand</summary><div className="stack-2"><p className="small muted">Claude Code</p><pre tabIndex={0}>{c.claude_code}</pre><button className="btn sm" style={{ justifySelf: "start" }} onClick={() => copy(c.claude_code)}><Copy size={14} />Copy</button><p className="small muted">Claude Desktop settings file</p><pre tabIndex={0}>{c.snippet}</pre><button className="btn sm" style={{ justifySelf: "start" }} onClick={() => copy(c.snippet)}><Copy size={14} />Copy</button></div></details></div>}

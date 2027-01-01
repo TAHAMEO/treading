@@ -2,19 +2,21 @@ import { Bell, Calculator as CalcIcon, ChevronRight, Trash2 } from "lucide-react
 import { type SubmitEvent, useState } from "react";
 import { AreaSpark } from "../charts/line";
 import { Chip, Empty, Field, LiveNumber, Panel, Result, Stat, StatusChip } from "../design/components";
-import { useCommand, usePrediction, useRisk, useSetups } from "../lib/api";
+import { useCommand, usePrediction, useRisk } from "../lib/api";
 import { ago, atShort, money, percent, price, share } from "../lib/format";
 import { type Screen, useUi } from "../lib/store";
 import type { Forecast, Instrument, Job, Overview } from "../lib/types";
 import { TrendWatch } from "./Plan";
+import { NowPanel } from "./Now";
 import { useInstrument } from "./shared";
 
 function Markets({ o }: { o: Overview }) {
   const { set, go, symbol } = useUi();
   const open = (i: Instrument) => { set({ symbol: i.symbol }); go("chart"); };
+  const watched = (i: Instrument) => o.settings.watchlist.includes(i.symbol);
   return (
     <section aria-label="Markets" className="markets">
-      {o.instruments.map((i) => {
+      {[...o.instruments].sort((a, b) => Number(watched(b)) - Number(watched(a))).map((i) => {
         const q = i.channels.find((c) => c.id === "quote")!;
         return (
           <button key={i.symbol} className="market" aria-label={`Open the ${i.name} chart`} aria-current={i.symbol === symbol || undefined} onClick={() => open(i)}>
@@ -109,16 +111,14 @@ export function Calculator({ inst, equity }: { inst: Instrument; equity: string 
   );
 }
 
-/** The four questions of a trading day, each with a short answer and a way to the full one. */
+/** Three questions of a trading day, each with a short answer and a way to the full one. */
 function Today({ o, inst }: { o: Overview; inst: Instrument }) {
   const go = useUi((s) => s.go);
-  const ready = useSetups().data?.setups.filter((s) => s.verdict === "ELIGIBLE" && !s.taken && !s.late && !s.simulated) ?? [];
   const risk = useRisk("PAPER").data;
   const near = usePrediction(inst.symbol).data?.found?.horizons.find((h) => h.hours === 4);
   const fullest = risk && risk.equity > 0 ? [...risk.limits].sort((a, b) => Number(b.share ?? 0) - Number(a.share ?? 0))[0] : undefined;
   const news = o.next_news;
   const tiles: [Screen, string, string, string][] = [
-    ["setups", "Is there something to do?", ready.length ? `${ready.length} allowed now` : "Nothing now", ready.length ? "They passed every check. That is no promise to win." : o.setups ? `${o.setups === 1 ? "One setup is there, but it is not" : `${o.setups} setups are there, but none is`} allowed. See why.` : "That is normal. Good trades are rare."],
     ["news", "Is big news near?", news ? (news.ts > o.now ? `In ${ago(news.ts - o.now)}` : "Just now") : o.news_by_app ? "Nothing big" : "Not known", news ? news.name : o.news_by_app ? "For the rest of this week's calendar." : "The calendar could not be read yet."],
     ["prediction", "Where may price go?", near ? `${price(near.low, inst.decimals)} to ${price(near.high, inst.decimals)}` : "Not known", near ? `${inst.name}, next 4 hours, in 8 of 10 cases.` : "Needs more candles of a real market."],
     ["risk", "How much may I still lose?", fullest ? `${share(Math.min(1, Number(fullest.share ?? 1)))} used` : "No money yet", fullest ? `Fullest limit: ${fullest.name.toLowerCase()}.` : "Add starting money to the paper account."],
@@ -134,6 +134,7 @@ export function HomeScreen({ o }: { o: Overview }) {
   return (
     <div className="page">
       <header><h1>Home</h1></header>
+      <NowPanel />
       <Today o={o} inst={inst} />
       <Markets o={o} />
       <div className="cols main-side">

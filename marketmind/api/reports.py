@@ -83,20 +83,24 @@ def _account(e: Engine, ledger: str, start: int, end: int) -> dict[str, Any]:
     roots = {t.id: t for t in entries}
     begin = float(sum((t.amount for t in entries if t.ts < start), Decimal(0)))
     steps, curve = list[tuple[str, float]](), list[list[float]]()
-    value, results, flows = begin, begin, 0.0
+    value, flows = begin, 0.0
+    shown = begin
     for t in (t for t in entries if start <= t.ts < end):
         root = t
         while root.reverses is not None:
             root = roots[root.reverses]
         flow = root.kind in (Kind.DEPOSIT, Kind.WITHDRAWAL)
-        steps.append(("flow" if flow else "result", float(t.amount)))
-        value += float(t.amount)
+        amount = float(t.amount)
+        steps.append(("flow" if flow else "result", amount))
         if flow:
-            flows += float(t.amount)
-        # The first deposit is where the curve starts. Later money in and out does not move it.
-        if not flow or (begin <= 0 and not curve):
-            results += float(t.amount)
-        curve.append([t.ts, round(results, 2)])
+            flows += amount
+            # The first deposit is where the curve starts. Later money in and out does not move it.
+            shown = shown if shown > 0 else value + amount
+        else:
+            # In percent of what was there, so a loss on a doubled account is not drawn twice as deep.
+            shown = shown * (value + amount) / value if value > 0 else shown + amount
+        value += amount
+        curve.append([t.ts, round(shown, 2)])
     return {
         "start": begin, "end": value, "growth": percent.growth(steps, begin),
         "fall": percent.largest_fall([c[1] for c in curve]),

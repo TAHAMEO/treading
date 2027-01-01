@@ -7,7 +7,7 @@ import { atMinute, atShort, atUtcDay, DASH, price as fmtPrice, amount } from "..
 import { type OverlayName, useUi } from "../lib/store";
 import type { BarRow, ChartData, IndicatorLines, StructureEvent } from "../lib/types";
 import { readPalette } from "./canvas";
-import { type TradeBox, TradeZones } from "./zones";
+import { type Fan, type TradeBox, TradeZones } from "./zones";
 
 const sec = (ms: number) => Math.floor(ms / 1000) as UTCTimestamp;
 
@@ -36,13 +36,13 @@ const TEXT_GAP = 9;
 /** Words only where they fit. Every mark also appears in the table below the chart. */
 const roomy = (all: StructureEvent[], i: number, step: number) => (all[i + 1]?.confirm_ts ?? Infinity) - all[i]!.confirm_ts > TEXT_GAP * step;
 
-interface Props { data: ChartData; minute?: BarRow; height: number; decimals: number; replay: number | null; levels: { price: number; title: string }[]; trades: TradeBox[]; indicator?: IndicatorLines }
+interface Props { data: ChartData; minute?: BarRow; height: number; decimals: number; replay: number | null; levels: { price: number; title: string }[]; trades: TradeBox[]; indicator?: IndicatorLines; fan?: Fan | null }
 const FUTURE = 22;
 const SHOWN = 130;
 const STRIP = 130;
 export const INDICATOR_TONES = ["info", "lab", "ink2"] as const;
 
-export function PriceChart({ data, height, decimals, replay, levels, trades, minute, indicator }: Props) {
+export function PriceChart({ data, height, decimals, replay, levels, trades, minute, indicator, fan }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const chart = useRef<{ api: IChartApi; candles: ISeriesApi<"Candlestick">; lines: ISeriesApi<"Line">[]; volume: ISeriesApi<"Histogram">; marks: ISeriesMarkersPluginApi<Time>; zones: TradeZones } | null>(null);
   const daily = data.timeframe === "1d";
@@ -182,8 +182,8 @@ export function PriceChart({ data, height, decimals, replay, levels, trades, min
       : [];
     const s = getComputedStyle(document.documentElement);
     const css = (n: string) => s.getPropertyValue(n);
-    c.zones.update({ times: bars.map((b) => b[0]), ranges: bars.map((b) => [b[3], b[2]]) }, trades, zones, { p, risk: css("--bad-soft"), gain: css("--ok-soft"), up: css("--up-soft"), down: css("--down-soft"), format: (v) => fmtPrice(v, decimals) });
-  }, [events, overlays, theme, lastTs, data.step, decimals, daily, bars, trades]);
+    c.zones.update({ times: bars.map((b) => b[0]), ranges: bars.map((b) => [b[3], b[2]]) }, trades, zones, { p, risk: css("--bad-soft"), gain: css("--ok-soft"), up: css("--up-soft"), down: css("--down-soft"), format: (v) => fmtPrice(v, decimals) }, fan ?? null);
+  }, [events, overlays, theme, lastTs, data.step, decimals, daily, bars, trades, fan]);
 
   const levelKey = JSON.stringify([levels, overlays.value && replay === null ? [data.vwap, data.profile?.poc, data.profile?.value_low, data.profile?.value_high] : []]);
   useEffect(() => {

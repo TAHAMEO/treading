@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
 from marketmind.core.clock import gold_market_open
@@ -18,7 +19,7 @@ if TYPE_CHECKING:
 
 NEXT = {
     "SYSTEM_HEALTH": "Wait until the app reports healthy for 30 seconds. The Health screen shows which part has trouble.",
-    "KILL_SWITCH": "Turn the stop switch off in Risk, when you are ready.",
+    "KILL_SWITCH": 'Press "Allow new trades" at the top of the screen, when you are ready.',
     "INSTRUMENT_ALLOWED": "Turn on crypto paper trading in Settings.",
     "DATA_FRESH": "Live prices have to come back. The app connects again by itself.",
     "DATA_QUALITY": "The data has to pass its checks again. This usually takes less than a minute.",
@@ -61,6 +62,17 @@ def expected(e: Engine, s: Setup) -> dict[str, Any]:
     return {**{k: found[k] for k in keys}, "needed": loss / (win + loss)}
 
 
+def _full(a: dict[str, Decimal], e: Engine) -> tuple[tuple[Decimal, Decimal, str, str], ...]:
+    """Limits that stop every new trade, so the owner hears about them before a signal comes."""
+    s, now = e.settings, a["equity"]
+    return (
+        (a["day_start"] - now, a["day_start"] * s.max_daily_loss_pct / 100, "Today's loss limit is used up.", "DAILY_LOSS"),
+        (a["week_start"] - now, a["week_start"] * s.max_weekly_loss_pct / 100, "This week's loss limit is used up.",
+         "WEEKLY_LOSS"),
+        (a["peak"] - now, a["peak"] * s.max_drawdown_pct / 100, "The account fell too far from its best.", "DRAWDOWN"),
+    )  # fmt: skip
+
+
 def _market(e: Engine, symbol: str, now: int) -> dict[str, Any]:
     state = e.states[symbol]
     quote = state.quote
@@ -99,6 +111,10 @@ def today(e: Engine, now: int) -> dict[str, Any]:
         if e.settings.kill_switch:
             reasons.append("You pressed the stop switch.")
             steps.append(NEXT["KILL_SWITCH"])
+        for spent, limit, text, code in _full(account, e):
+            if spent >= limit > 0:
+                reasons.append(text)
+                steps.append(NEXT[code])
         for r in rows:
             if r["blocker"] and r["earned"]:
                 reasons.append(f"{r['strategy_name']} on {r['market']}: {r['blocker']['message']}")

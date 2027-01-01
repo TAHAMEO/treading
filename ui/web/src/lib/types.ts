@@ -17,6 +17,7 @@ export interface Instrument {
 export interface Settings {
   risk_per_trade_pct: string; max_daily_loss_pct: string; max_weekly_loss_pct: string; max_open_risk_pct: string; max_open_trades: number; max_drawdown_pct: string; drawdown_from_ts: number; one_per_group: boolean; auto_idea: "smart_breakout" | "trend_follow" | "high_win_rate"; read_news: boolean; gold_costs: "okx" | "broker"; max_cost_share_pct: string; max_leverage: string; news_block_minutes: number;
   kill_switch: boolean; auto_paper: boolean; crypto_paper_trading: boolean; record_market_data: boolean; news_checked_day: string; mt5_enabled: boolean; mt5_login: number | null; mt5_server: string; mt5_symbol: string;
+  language: "en" | "ur"; setup_done: boolean; simple_view: boolean; watchlist: string[]; desktop_notices: boolean; skip_range: boolean; jobs_paused: boolean; challenge_on: boolean; challenge_risk_pct: string; local_model: string; max_group_risk_pct: string;
 }
 export interface Account { balance: string; floating: string; equity: string; day_start: string; week_start: string; peak: string; open_risk: string; open_trades: string }
 export interface Notice { id: string; ts: number; kind: string; text: string }
@@ -94,9 +95,9 @@ export interface Expect {
 }
 export interface Setups { setups: Setup[]; strategies: Idea[] }
 export interface OpenTrade { id: number; symbol: string; name: string; strategy: string; timeframe: string; side: Side; volume: string; volume_name: string; entry: string; stop: string; target: string | null; trail: number; half: string | null; half_ts: number; banked_gross: string; banked_costs: string; open_risk: string; score: number | null; risk: string; opened_ts: number; decimals: number; note: string; reason: string; price: string | null; floating: string | null }
-export interface ClosedTrade { id: number; symbol: string; name: string; strategy: string; timeframe: string; side: Side; volume: string; entry: string; exit: string; opened_ts: number; closed_ts: number; exit_reason: string; gross: string; costs: string; net: string; r: number; half_ts: number; score: number | null; note: string; reason: string; decimals: number }
+export interface ClosedTrade { id: number; symbol: string; name: string; strategy: string; timeframe: string; side: Side; volume: string; entry: string; exit: string; opened_ts: number; closed_ts: number; exit_reason: string; gross: string; costs: string; net: string; r: number; half_ts: number; score: number | null; note: string; reason: string; decimals: number; tags: string; picture: boolean; units: string; stop: string; target: string; risk: string }
 export interface Paper {
-  ledger: "PAPER" | "PRACTICE";
+  ledger: "PAPER" | "PRACTICE" | "CHALLENGE";
   account: Account; open: OpenTrade[]; closed: ClosedTrade[]; curve: [number, string][];
   stats: { closed: number; net: string; win_rate: number | null; average_win: string | null; average_loss: string | null; average_r: number | null; costs: string };
 }
@@ -158,3 +159,41 @@ export interface Review extends Omit<Habit, "name"> {
 }
 export interface OwnTrades { trades: { opened: number | null; closed: number; symbol: string; side: Side | ""; size: number | null; entry: number | null; exit: number | null; stop: number | null; net: number }[]; review: Review | null }
 export interface Dial { rows: { target: number; won: number; mean_r: number }[]; chosen: number; fresh: { markets: number; trades: number; won: number; mean_r: number; low: number; high: number } }
+
+/* The answer of the moment, the forecast record, the small-account challenge, reports, the assistant and the app's own health */
+export interface Wait { timeframe: string; side: Side; price: number; away_pct: number | null }
+export interface MarketNow { symbol: string; name: string; decimals: number; price: number | null; live: boolean; message: string; quote_age_ms: number | null; open: boolean; kind: string; waits: Wait[] }
+export interface SetupNow { id: string; symbol: string; market: string; timeframe: Timeframe; strategy: string; strategy_name: string; side: Side; reason: string; decimals: number; entry: number | string; stop: number | string; target: number | string | null; score: number | null; earned: boolean; blocker: { name: string; message: string } | null; next: string; expires_ts: number; expected: { trades: number; win_rate: number; mean_r: number; low: number; high: number; needed: number } }
+export interface ForecastNow { symbol: string; hours: number; made_ts: number; until_ts: number; price: number; low: number; half_low: number; mid: number; half_high: number; high: number; up: number; flat: number; down: number; band: number; model: string }
+export interface Today { now: number; action: "LOOK" | "WAIT"; best: SetupNow | null; setups: SetupNow[]; reasons: string[]; next: string[]; markets: MarketNow[]; account: Account; fall_pct: string | null; review: boolean; opened_today: number; forecasts: Record<string, ForecastNow[]> }
+export interface Marks { model: string | null; done: number; separate: number; enough: boolean; WAITING: number; NO_PRICE: number; DECLINED: number; right?: number; usual_right?: number; inside?: number; inside_half?: number; log_loss?: number; usual_log_loss?: number; error?: number; table?: number[][]; bands?: { from: number; to: number; said: number | null; came: number | null; count: number }[] }
+export interface ForecastRow { id: number; made_ts: number; until_ts: number; state: string; why: string; price: number | null; low: number | null; high: number | null; up: number | null; flat: number | null; down: number | null; end: number | null; came: "UP" | "FLAT" | "DOWN" | null; inside: boolean | null }
+export interface ForecastHorizon { hours: number; newest: ForecastNow | null; tested: { moments: number; shares: number[]; right: number; commonest: number; trees_right: number; log_loss: number; log_loss_fixed: number; trees_log_loss: number }; champion: Marks; challenger: Marks; latest: ForecastRow[] }
+export interface ForecastRecord { symbol: string; decimals: number; note: string; real: boolean; horizons: ForecastHorizon[]; least: number }
+interface IdeaMarks { trades: number; win_rate: number | null; mean_r: number | null; low: number | null; high: number | null; factor: number | null; drop: number }
+export interface CostCase { trades: number; win_rate: number; mean_r: number; factor: number }
+export interface Models {
+  models: { id: string; made_ts: number; state: string; hash: string; since_ts: number; about: { name?: string; what?: string; learned?: string; inputs?: string; limits?: string } }[]; moves: { ts: number; model: string; what: string; why: string }[];
+  duel: { moments: number; separate: number; days: number; lead: number | null; low: number | null; high: number | null; ready: boolean }; idea: { days: number; need_days: number; need_trades: number; champion: IdeaMarks; challenger: IdeaMarks; lead_low: number | null; lead_high: number | null; ready: boolean };
+  skipped: { blocker: string; text: string; seen: number; done: number; mean_r: number | null; win_rate: number | null }[]; need_days: number; need_moments: number; skip_range: boolean; costs: Record<string, Record<"1" | "1.5" | "2", CostCase>>;
+}
+export interface RiskPlan { risk: number; days: number; reached: number; lost_half: number; average: number; best: number; worst: number }
+export interface BoldPlan { market: string; at: string; stop: number; side: string; days: number; reached: number; empty: number; average: number }
+export interface ChallengeRow { id: number; started_ts: number; ended_ts: number | null; start: string; goal: string; final: string | null; ending: string | null }
+export interface Challenge {
+  now: number; current: ChallengeRow | null; past: ChallengeRow[]; on: boolean; risk_pct: string; fits: { name: string; risk: number }[]; paper: Paper;
+  measured: { first_day: number; last_day: number; start: number; goal: number; fair_limit: number; plans: RiskPlan[]; bold: BoldPlan[]; bold_all: { tries: number; reached: number; empty: number }; slow: { risk: number; early: number; middle: number; late: number; year: number }[] };
+}
+export interface Backups { copies: { name: string; bytes: number; ts: number }[]; waiting: boolean; newest_ts: number | null }
+export interface KeptJob { name: string; title: string; what: string; due_ts: number; started_ts: number | null; ended_ts: number | null; good_ts: number | null; note: string; fails: number; every_ms: number; running: boolean }
+export interface AppHealth { jobs: KeptJob[]; paused: boolean; backup: Backups; records: string; computer: Computer; local: { name: string; bytes?: number }[]; advice: { name: string; size: string; licence: string; ram_gb: number; command: string; site: string } | null; chosen: string; claude_ts: number | null; version: string; reviews: { ts: number; kind: string }[] }
+export interface Computer { system: string; processors: number; ram_gb: number | null; ram_free_gb: number | null; disk_free_gb: number | null; graphics: string; zone: string; utc_offset_min: number }
+export interface Answered { question: string; topic: string; lines: string[]; cards: { title: string; source: string; ts: number; screen: string; facts: string[] }[]; worded_by: string; seconds: number | null; note: string; ts: number; shared: string }
+interface ReportPart { name: string; trades: number; win_rate: number | null; expectancy: number | null; net: number; few: boolean }
+export interface Report {
+  run: string; made_ts: number; version: string; ledger: string; source: string; kind: string; from: number; to: number; zone: string; costs_note: string;
+  whole: { trades: number; won: number; lost: number; even: number; few: boolean; win_rate: number | null; net: number; costs: number; profit_factor: number | null; expectancy: number | null; low: number | null; high: number | null; losing_run: number };
+  account: { start: number | null; end: number | null; growth: number | null; fall: number | null; flows: number | null; curve: [number, number][] }; ideas: ReportPart[]; markets: ReportPart[]; sessions: ReportPart[]; reasons: ReportPart[];
+  forecasts: { name: string; hours: number; done: number; separate: number; enough: boolean; right?: number; usual_right?: number; inside?: number; WAITING: number; DECLINED: number }[]; signals: { seen: number; blocked: number }; missing: string[]; to_do: string[]; urdu: string[];
+}
+export interface WhatIf { ok: boolean; reason: string | null; volume: string; volume_name: string; budget: string; cases: { name: string; loss: string; pct: string | null }[]; equity: string; margin: string; notional: string; day_left_after: string; open_left_after: string; saved_pct: string }

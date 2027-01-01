@@ -7,6 +7,7 @@ import type { Overview, Risk } from "../lib/types";
 import { Calculator } from "./Home";
 import { useInstrument } from "./shared";
 import { SideWord } from "./Setups";
+import { WhatIfPanel } from "./WhatIf";
 
 export const IDEA_NAMES: Record<string, string> = { smart_breakout: "Smart breakout", high_win_rate: "High win rate", trend_follow: "Trend follow", squeeze_breakout: "Squeeze breakout", sweep_reversal: "Sweep and return", own: "Your own", own_idea: "Your own" };
 
@@ -77,8 +78,8 @@ export function RiskScreen({ o }: { o: Overview }) {
       {!d ? <Skeleton height={320} /> : <>
         <div className="cols two"><Limits d={d} /><AtStake d={d} /></div>
         <div className="cols three"><Calculator inst={inst} equity={String(d.equity)} /><Jumps d={d} /><Links d={d} /></div>
+        <div className="cols two"><WhatIfPanel key={inst.symbol} inst={inst} /><Panel title="Four habits that keep accounts alive"><ul className="habits">{[["Risk little per trade", "At 0.5%, ten losses in a row cost 5%. At 5%, they cost 40%."], ["Set the stop first", "Then work out the size from it, never the other way round."], ["Stop for the day", "After the daily limit the app refuses new trades. Trying to win it all back at once is how a small loss grows."], ["Smaller near news", "The spread grows many times over, and stops are filled worse than planned."]].map(([t, x]) => <li key={t}><ShieldCheck size={16} aria-hidden="true" /><div><strong>{t}</strong><p className="small muted">{x}</p></div></li>)}</ul></Panel></div>
         <Needs d={d} />
-        <Panel title="Four habits that keep accounts alive"><ul className="habits">{[["Risk little per trade", "At 0.5%, ten losses in a row cost 5%. At 5%, they cost 40%."], ["Set the stop first", "Then work out the size from it, never the other way round."], ["Stop for the day", "After the daily limit the app refuses new trades. Trying to win it all back at once is how a small loss grows."], ["Smaller near news", "The spread grows many times over, and stops are filled worse than planned."]].map(([t, x]) => <li key={t}><ShieldCheck size={16} aria-hidden="true" /><div><strong>{t}</strong><p className="small muted">{x}</p></div></li>)}</ul></Panel>
       </>}
     </div>
   );

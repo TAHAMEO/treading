@@ -2,12 +2,11 @@ import { CalendarCheck, ExternalLink, Trash2 } from "lucide-react";
 import { type SubmitEvent, useState } from "react";
 import { Chip, DirectionIcon, Empty, Field, Note, Panel, Segmented, Skeleton } from "../design/components";
 import { useCommand, useNews } from "../lib/api";
-import { ago, atMinute, atShort, price, share } from "../lib/format";
+import { ago, atLongDay, atMinute, atShort, price, share } from "../lib/format";
 import type { CalendarRow, Dir, HeadlineRow, News, NewsMarket, ToneSummary } from "../lib/types";
 
 const dirOf = (x: number): Dir => (x > 0 ? "up" : x < 0 ? "down" : "none");
 const WORDS: Record<ToneSummary["word"], string> = { UP: "Mostly good for the price", DOWN: "Mostly bad for the price", MIXED: "Mixed", UNKNOWN: "Too little to say" };
-const day = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long" });
 
 /** What the titles of the last day say, as a split bar and its most common reasons. */
 export function Tone({ s, name }: { s: ToneSummary | null | undefined; name: string }) {
@@ -51,7 +50,7 @@ function Calendar({ n }: { n: News }) {
   const [show, setShow] = useState<"gold" | "big" | "all">("gold");
   const rows = n.calendar.filter((x) => show === "all" || (show === "big" ? x.impact === "High" : x.country === "USD" && x.impact !== "Low"));
   const days = new Map<string, CalendarRow[]>();
-  for (const x of rows) days.set(day.format(x.ts), [...(days.get(day.format(x.ts)) ?? []), x]);
+  for (const x of rows) days.set(atLongDay(x.ts), [...(days.get(atLongDay(x.ts)) ?? []), x]);
   return (
     <Panel title="This week's economic news" help="calendar" flush actions={<Segmented label="Show" value={show} onChange={setShow} options={[["gold", "US news"], ["big", "Big only"], ["all", "All"]] as const} />}>
       {n.calendar.length === 0 ? <Empty>{n.on ? (n.errors["calendar"] ?? "The app is reading the calendar.") : "Reading news is switched off, or the app runs offline."}</Empty> : rows.length === 0 ? <Empty>Nothing of this kind this week.</Empty> : (

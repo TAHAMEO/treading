@@ -7,6 +7,7 @@ import { atDay, atShort, price, r, share } from "../lib/format";
 import { TIME_NAMES } from "../lib/times";
 import type { Research, RunName, Study, StudyLine, Timeframe } from "../lib/types";
 import { DialPanel, ExpectPanel, LongCheckPanel } from "./LongCheck";
+import { ForwardPanels } from "./Models";
 import { ResearchChip } from "./Setups";
 
 const ROWS: [RunName, LineSeries["tone"]][] = [["idea", "main"], ["without_filter", "quiet"], ["simple_breakout", "quiet2"], ["coin_flip", "quiet3"]];
@@ -111,6 +112,7 @@ export function ResearchScreen() {
       {(d.job.running || d.job.error) && <div role="status"><Note tone={d.job.error ? "bad" : ""}>{d.job.error || d.job.text}</Note></div>}
       <LongCheckPanel check={d.long_check} names={d.strategies} />
       <DialPanel dial={d.dial} />
+      <ForwardPanels />
       <ExpectPanel names={d.strategies} />
       <div className="cols main-side">
         <div className="stack">{d.results.length > 1 && <Scoreboard d={d} open={line?.id} onPick={pick} />}{line ? (s ? <StudyView s={s} name={`${name(s.strategy)}, ${column(s)}`} /> : <Skeleton height={400} />) : <Panel title="No tests yet"><Empty>Does an idea still work once costs are paid? Download the history, then run a test. It takes a few seconds.</Empty></Panel>}</div>

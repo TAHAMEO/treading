@@ -56,16 +56,28 @@ export function r(x: Num): string {
   return known(x) ? `${signed(x, 2)} R` : DASH;
 }
 
-const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-const short = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
-export const atClock = (ts: number | null | undefined) => (ts ? clock.format(ts) : DASH);
-const utcDay = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+export type Zone = "PKT" | "UTC";
+const PLACE: Record<Zone, string> = { PKT: "Asia/Karachi", UTC: "UTC" };
+type Style = "clock" | "short" | "day" | "long";
+const STYLES: Record<Style, Intl.DateTimeFormatOptions> = {
+  clock: { hour: "2-digit", minute: "2-digit", second: "2-digit" },
+  short: { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" },
+  day: { day: "numeric", month: "short", year: "numeric" },
+  long: { weekday: "long", day: "numeric", month: "long" },
+};
+const inZone = (z: Zone) => Object.fromEntries(Object.entries(STYLES).map(([k, o]) => [k, new Intl.DateTimeFormat("en-GB", { ...o, timeZone: PLACE[z] })])) as Record<Style, Intl.DateTimeFormat>;
+const KEPT: Record<Zone, Record<Style, Intl.DateTimeFormat>> = { PKT: inZone("PKT"), UTC: inZone("UTC") };
+let at = KEPT.PKT;
+/** Every time on the screen is Pakistan time, or UTC when the owner asks for it. */
+export function setZone(z: Zone): void { at = KEPT[z]; }
+
+export const atClock = (ts: number | null | undefined) => (ts ? at.clock.format(ts) : DASH);
 /** Days that are UTC days in the data (daily candles, forecasts, weekly reports) keep their own date everywhere. */
-export const atUtcDay = (ts: number | null | undefined) => (ts ? utcDay.format(ts) : DASH);
-export const atMinute = (ts: number) => clock.format(ts).slice(0, 5);
-export const atShort = (ts: number | null | undefined) => (ts ? short.format(ts) : DASH);
-export const atDay = (ts: number | null | undefined) => (ts ? day.format(ts) : DASH);
+export const atUtcDay = (ts: number | null | undefined) => (ts ? KEPT.UTC.day.format(ts) : DASH);
+export const atMinute = (ts: number) => at.clock.format(ts).slice(0, 5);
+export const atShort = (ts: number | null | undefined) => (ts ? at.short.format(ts) : DASH);
+export const atDay = (ts: number | null | undefined) => (ts ? at.day.format(ts) : DASH);
+export const atLongDay = (ts: number) => at.long.format(ts);
 
 export function ago(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));

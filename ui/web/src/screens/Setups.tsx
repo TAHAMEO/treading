@@ -20,6 +20,7 @@ function Detail({ s, now }: { s: Setup; now: number }) {
   const { set, go } = useUi();
   const show = () => { set({ symbol: s.symbol, timeframe: s.timeframe, idea: s.strategy, indicatorOn: false }); go("chart"); };
   const long = s.long_check && worth(s.long_check.all);
+  const against = s.readings.filter((x) => x.availability === "VERIFIED" && x.direction === (s.side === "long" ? "down" : "up")).slice(0, 6);
   const failed = s.checks.filter((c) => !c.passed);
   return (
     <div className="stack">
@@ -39,6 +40,7 @@ function Detail({ s, now }: { s: Setup; now: number }) {
         </div>
       </Panel>
       <Panel title={`Safety checks, ${s.checks.length - failed.length} of ${s.checks.length} passed`}><div className="checks">{[...failed, ...s.checks.filter((c) => c.passed)].map((c) => <CheckRow key={c.code} ok={c.passed}><span>{c.name}</span><div className="muted">{c.message}</div></CheckRow>)}</div></Panel>
+      <Panel title="What speaks against it" help="evidence">{against.length || s.long_check ? <ul className="plain small">{s.long_check && <li>In the long check this idea lost <span className="num">{share(1 - s.long_check.all.win_rate)}</span> of its trades. This can be one of them.</li>}{against.map((x) => <li key={x.id}>{x.name}: {x.text}</li>)}</ul> : <p className="small muted">No reading points the other way.</p>}</Panel>
       <Panel title="Evidence when it appeared" help="evidence"><div className="stack"><GroupSummary groups={s.groups} /><details><summary>All readings</summary><EvidenceList readings={s.readings} /></details></div></Panel>
     </div>
   );
@@ -79,7 +81,7 @@ export function SetupsScreen({ o }: { o: Overview }) {
         <div className="stack">
           {data && data.setups.length > 1 && <Panel title="Waiting" flush>{data.setups.map((x) => <button key={x.id} className="setup-row" aria-pressed={x.id === s?.id} onClick={() => pick(x.id)}><span><SideWord side={x.side} /> {x.instrument}, {x.timeframe}</span><Chip tone={x.verdict === "ELIGIBLE" ? "ok" : "bad"}>{x.verdict}</Chip><span className="small faint">{x.strategy_name}</span></button>)}</Panel>}
           <OwnTrade o={o} />
-          <Panel title="The ideas" help="setups"><div className="stack">{data?.strategies.map((i) => <div key={i.id}><h3>{i.name}</h3><p className="small muted">{i.idea} Candles: {i.timeframes.join(", ")}.</p></div>)}<Note>Smart breakout and Trend follow came out ahead in the long check, but gold alone is not proven. The other two lost money and are here to learn from. None of them is sure to make money.</Note></div></Panel>
+          <Panel title="The ideas" help="setups"><div className="stack">{data?.strategies.map((i) => <div key={i.id}><h3>{i.name}</h3><p className="small muted">{i.idea} Candles: {i.timeframes.join(", ")}.</p></div>)}<Note>Smart breakout, Trend follow and High win rate came out ahead in the long check, but not on every market alone. The other two lost money and are here to learn from. None of them is sure to make money.</Note></div></Panel>
         </div>
       </div>
     </div>

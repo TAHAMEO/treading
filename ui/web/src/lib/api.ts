@@ -1,9 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
-import type { ChartData, Connections, Diagnostics, Evidence, Expect, Flow, Frames, HeatRow, IndicatorLines, Indicators, LargeTraders, Live, News, Overview, OwnTrades, Paper, Plan, Prediction, Records, Research, Risk, Setups, Study, Timeframe, TradeRow } from "./types";
+import type { AppHealth, Challenge, ChartData, Connections, Diagnostics, Evidence, Expect, Flow, ForecastRecord, Frames, HeatRow, IndicatorLines, Indicators, LargeTraders, Live, Models, News, Overview, OwnTrades, Paper, Plan, PlanFit, Prediction, Records, Report, Research, Risk, Setups, Study, Timeframe, Today, TradeRow } from "./types";
 import { useUi } from "./store";
 
-async function get<T>(path: string): Promise<T> {
+export async function get<T>(path: string): Promise<T> {
   const r = await fetch(`/api/${path}`);
   if (!r.ok) throw new Error(`The app answered with an error (${r.status}).`);
   return (await r.json()) as T;
@@ -25,6 +25,14 @@ export const useNews = () => useApi<News>("news", 10000);
 export const useRisk = (l: "PAPER" | "PRACTICE") => useApi<Risk>(`risk/${l}`, 2000);
 export const useConnections = () => useApi<Connections>("connections", 3000);
 export const useOwnTrades = () => useApi<OwnTrades>("journal", 15000);
+export const useToday = () => useApi<Today>("today", 2000);
+export const useForecasts = (s: string) => useExact<ForecastRecord>(`forecasts/${s}`, 15000, (d) => d.symbol === s);
+export const useModels = () => useApi<Models>("models", 15000);
+export const useChallenge = () => useApi<Challenge>("challenge", 2000);
+export const useHealth = () => useApi<AppHealth>("health", 5000);
+/** A report is made when it is asked for, and made again every minute while it is open. */
+export const useReport = (ledger: string, kind: string, range: string, on: boolean) => useQuery({ queryKey: ["report", ledger, kind, range], queryFn: () => get<Report>(`report/${ledger}/${kind}${range}`), refetchInterval: 60_000, enabled: on });
+export const useReplay = (s: string, t: Timeframe, until: number | null) => useQuery({ queryKey: ["replay", s, t, until], queryFn: () => get<ChartData & { ideas: PlanFit[] }>(`replay/${s}/${t}?until=${String(until)}`), enabled: until !== null, staleTime: Infinity, gcTime: 30_000, placeholderData: (old) => old });
 export const useDiagnostics = () => useApi<Diagnostics>("diagnostics", 2000);
 
 /** Charts are never shown for the wrong market while a new one loads. */
@@ -50,13 +58,13 @@ export function useFlow(s: string, t: "1m" | "5m" | "15m") {
 }
 
 type Answer = { ok: boolean; error?: string } & Record<string, unknown>;
-const JSON_HEADERS = { "Content-Type": "application/json", "X-MarketMind": "1" };
+const JSON_HEADERS: Record<string, string> = { "Content-Type": "application/json", "X-MarketMind": "1" };
 
 /** A file goes as it is, everything else as JSON. */
-export async function post(path: string, body: unknown): Promise<Answer> {
+export async function post(path: string, body: unknown, extra: Record<string, string> = {}): Promise<Answer> {
   try {
     const file = body instanceof File;
-    const r = await fetch(`/api/${path}`, { method: "POST", headers: file ? { "X-MarketMind": "1" } : JSON_HEADERS, body: file ? body : JSON.stringify(body) });
+    const r = await fetch(`/api/${path}`, { method: "POST", headers: { ...(file ? { "X-MarketMind": "1" } : JSON_HEADERS), ...extra }, body: file ? body : JSON.stringify(body) });
     if (!r.ok) return { ok: false, error: r.status === 422 ? "Some of the values are not valid." : `The app answered with an error (${r.status}).` };
     return (await r.json()) as Answer;
   } catch {

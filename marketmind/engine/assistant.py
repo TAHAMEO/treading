@@ -97,7 +97,7 @@ def _wait(e: Engine, ur: bool, now: int) -> Made:
     steps = "Yeh badlega to dobara dekhein:" if ur else "What has to change first:"
     lines = [head, *t["reasons"], steps, *t["next"]]
     near = [
-        f"{m['name']} {w['timeframe']}: {'above' if w['side'] == 'LONG' else 'below'} {w['price']:.{m['decimals']}f}"
+        f"{m['name']} {w['timeframe']}: {'above' if w['side'] == 'long' else 'below'} {w['price']:.{m['decimals']}f}"
         + (f" ({w['away_pct']:+.2f}%)" if w["away_pct"] is not None else "")
         for m in t["markets"] for w in m["waits"]
     ]  # fmt: skip

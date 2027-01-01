@@ -326,9 +326,11 @@ def paper(e: Engine, ledger: LedgerName) -> dict[str, Any]:
                 "floating": broker.floating(t, state.quote, now, state.inst) if state.quote and fresh else None,
             }
         )  # fmt: skip
+    pictures = {r[0] for r in e.db.execute("SELECT trade_id FROM pictures")}
     closed = [
         {
             **{k: r[k] for k in r.keys() if k != "evidence"},  # noqa: SIM118
+            "picture": r["id"] in pictures,
             "name": e.states[r["symbol"]].inst.name, "decimals": e.states[r["symbol"]].inst.decimals,
             "net": Decimal(r["gross"]) - Decimal(r["costs"]),
             "r": float((Decimal(r["gross"]) - Decimal(r["costs"])) / Decimal(r["risk"])),

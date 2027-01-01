@@ -3,8 +3,10 @@ import { Chip, Empty, Note, Panel, Skeleton } from "../design/components";
 import { usePrediction } from "../lib/api";
 import { atShort, price, share } from "../lib/format";
 import type { Horizon, Overview, PastGuess } from "../lib/types";
+import { ModelsPanel } from "./Models";
 import { Tone } from "./News";
 import { useInstrument } from "./shared";
+import { ThreeWay } from "./ThreeWay";
 
 const NAMES: Record<number, string> = { 1: "Next hour", 4: "Next 4 hours", 24: "Next 24 hours" };
 
@@ -82,6 +84,8 @@ export function PredictionScreen({ o }: { o: Overview }) {
               <div style={{ marginTop: 16 }}><Tone s={p.headlines} name="What the titles of the last day say" /></div></Panel>
           </div></>}
       </>}
+      <ThreeWay inst={inst} />
+      {!inst.simulated && <ModelsPanel />}
     </div>
   );
 }
