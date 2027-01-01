@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Any, Literal
+from urllib.parse import unquote
 
 import keyring.errors
 from fastapi import FastAPI, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
@@ -17,9 +18,12 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from marketmind import __version__
-from marketmind.api import claude_setup, desk_views, views
+from marketmind.api import claude_setup, desk_views, record_views, reports, views
+from marketmind.core.clock import now_ms
 from marketmind.core.instruments import INSTRUMENTS
+from marketmind.core.types import Side
 from marketmind.data import binance
+from marketmind.engine import backup
 from marketmind.engine.app import Engine
 from marketmind.engine.commands import Commands
 from marketmind.features.indicators import INDICATORS
@@ -53,7 +57,22 @@ class KeyBody(BaseModel):
     secret: str = Field(pattern=r"^[A-Za-z0-9]{16,128}$", repr=False)
 
 
+class QuestionBody(BaseModel):
+    question: str = Field(min_length=1, max_length=300)
+
+
+class LockBody(BaseModel):
+    password: str = Field(default="", max_length=200, repr=False)
+
+
 BIGGEST_FILE = 20_000_000
+BIGGEST_PICTURE = 4_000_000
+BIGGEST_BACKUP = 500_000_000
+PICTURES = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"))
+Moment = Annotated[int, Query(ge=0, le=4_102_444_800_000)]
+TradeNumber = Annotated[int, PathParam(ge=1, le=2**53)]
+ReportLedger = Literal["PAPER", "PRACTICE", "CHALLENGE", "OWN"]
+ReportKind = Literal["day", "week", "month", "quarter", "all", "custom"]
 
 
 def is_local(host: str | None) -> bool:
@@ -82,6 +101,8 @@ def create_app(engine: Engine) -> FastAPI:
             return JSONResponse({"detail": "Only this computer may use MarketMind."}, 403)
         if request.method not in ("GET", "HEAD") and request.headers.get("x-marketmind") != "1":
             return JSONResponse({"detail": "Missing app header."}, 403)
+        if request.headers.get("x-marketmind-reader") == "claude":
+            engine.claude_ts = now_ms()
         response = await call(request)
         response.headers["Content-Security-Policy"] = CSP
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -141,7 +162,7 @@ def create_app(engine: Engine) -> FastAPI:
         return views.setups(engine)
 
     @app.get("/api/paper/{ledger}")
-    async def paper(ledger: Literal["PAPER", "PRACTICE"]) -> dict[str, Any]:
+    async def paper(ledger: Literal["PAPER", "PRACTICE", "CHALLENGE"]) -> dict[str, Any]:
         return views.paper(engine, LedgerName(ledger))
 
     @app.get("/api/records")
@@ -219,6 +240,123 @@ def create_app(engine: Engine) -> FastAPI:
         engine.desk.look_again()
         return {"ok": True}
 
+    @app.get("/api/today")
+    async def today() -> dict[str, Any]:
+        return record_views.today(engine)
+
+    @app.get("/api/forecasts/{symbol}")
+    async def forecasts(symbol: SymbolParam) -> dict[str, Any]:
+        return await record_views.record(engine, symbol)
+
+    @app.get("/api/models")
+    async def models() -> dict[str, Any]:
+        return await record_views.models(engine)
+
+    @app.get("/api/challenge")
+    async def challenge() -> dict[str, Any]:
+        return record_views.small_account(engine)
+
+    @app.get("/api/health")
+    async def health() -> dict[str, Any]:
+        return await record_views.health(engine)
+
+    @app.post("/api/ask")
+    async def ask(body: QuestionBody) -> dict[str, Any]:
+        return await record_views.ask(engine, body.question)
+
+    @app.get("/api/for-claude/{name}")
+    async def for_claude(
+        name: Literal[
+            "market_snapshot", "explain_setup", "forecast_history", "paper_performance", "model_comparison", "health"
+        ],
+        symbol: SymbolQuery = "XAU-PERP",
+    ) -> dict[str, Any]:
+        return await record_views.for_claude(engine, name, symbol)
+
+    @app.get("/api/what-if")
+    async def what_if(symbol: SymbolQuery, side: Side, entry: Amount, stop: Amount, risk_pct: RiskShare) -> dict[str, Any]:
+        return record_views.what_if(engine, symbol, side, entry, stop, risk_pct)
+
+    @app.get("/api/replay/{symbol}/{timeframe}")
+    async def replay(symbol: SymbolParam, timeframe: Timeframe, until: Moment) -> dict[str, Any]:
+        return record_views.replay(engine, symbol, timeframe, until)
+
+    @app.get("/api/report/{ledger}/{kind}")
+    async def report(ledger: ReportLedger, kind: ReportKind, start: Moment = 0, end: Moment = 0) -> dict[str, Any]:
+        return await build_report(ledger, kind, start, end)
+
+    async def build_report(ledger: str, kind: str, start: int, end: int) -> dict[str, Any]:
+        try:
+            return await reports.made(engine, ledger, kind, start, end)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from None
+
+    @app.get("/api/report-file/{ledger}/{kind}.{form}")
+    async def report_file(
+        ledger: ReportLedger, kind: ReportKind, form: Literal["pdf", "html", "csv"], start: Moment = 0, end: Moment = 0
+    ) -> Response:
+        made = await build_report(ledger, kind, start, end)
+        if form == "pdf":
+            body, media = reports.as_pdf(made), "application/pdf"
+        elif form == "html":
+            body, media = reports.as_html(made).encode(), "text/html"
+        else:
+            body, media = ("\ufeff" + reports.as_csv(engine, made)).encode(), "text/csv"
+        name = f"marketmind-{ledger.lower()}-{kind}.{form}"
+        return Response(body, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    async def whole(request: Request, most: int) -> bytes:
+        body = bytearray()
+        async for part in request.stream():
+            body += part
+            if len(body) > most:
+                raise ValueError("This file is too big.")
+        return bytes(body)
+
+    @app.post("/api/backup-file")
+    async def backup_file(body: LockBody) -> Response:
+        """A copy to keep somewhere else. With a password it is locked, without one it is plain."""
+        made = await asyncio.to_thread(backup.daily, engine.folder, now_ms())
+        try:
+            raw = made.read_bytes()
+            out = await asyncio.to_thread(backup.lock, raw, body.password) if body.password else raw
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from None
+        name = made.name.replace(".db", ".mmbackup" if body.password else ".db")
+        headers = {"Content-Disposition": f'attachment; filename="{name}"'}
+        return Response(out, media_type="application/octet-stream", headers=headers)
+
+    @app.post("/api/restore-file")
+    async def restore_file(request: Request) -> dict[str, Any]:
+        """The records change at the next start, and only if the file is whole."""
+        try:
+            raw = await whole(request, BIGGEST_BACKUP)
+            password = unquote(request.headers.get("x-backup-password", ""))
+            return {"ok": True, **await asyncio.to_thread(backup.lay_ready_bytes, engine.folder, raw, password)}
+        except ValueError as error:
+            return {"ok": False, "error": str(error)}
+
+    @app.post("/api/picture/{trade_id}")
+    async def add_picture(trade_id: TradeNumber, request: Request) -> dict[str, Any]:
+        try:
+            raw = await whole(request, BIGGEST_PICTURE)
+        except ValueError as error:
+            return {"ok": False, "error": str(error)}
+        kind = next((k for start, k in PICTURES if raw.startswith(start)), None)
+        if kind is None:
+            return {"ok": False, "error": "Only PNG and JPEG pictures can be added."}
+        if not engine.db.execute("SELECT 1 FROM trades WHERE id = ?", (trade_id,)).fetchone():
+            return {"ok": False, "error": "That trade does not exist."}
+        engine.db.execute("INSERT OR REPLACE INTO pictures VALUES (?,?,?)", (trade_id, kind, raw))
+        return {"ok": True}
+
+    @app.get("/api/picture/{trade_id}")
+    async def picture(trade_id: TradeNumber) -> Response:
+        row = engine.db.execute("SELECT kind, body FROM pictures WHERE trade_id = ?", (trade_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "There is no picture.")
+        return Response(row["body"], media_type=row["kind"])
+
     @app.get("/api/diagnostics")
     async def diagnostics() -> dict[str, Any]:
         return views.diagnostics(engine)
@@ -247,6 +385,10 @@ def create_app(engine: Engine) -> FastAPI:
     @app.post("/api/claude")
     async def connect_claude() -> dict[str, Any]:
         return claude_setup.connect()
+
+    @app.post("/api/claude/disconnect")
+    async def disconnect_claude() -> dict[str, Any]:
+        return claude_setup.disconnect()
 
     @app.post("/api/commands")
     async def command(body: CommandBody) -> dict[str, Any]:

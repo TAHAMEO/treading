@@ -1344,9 +1344,10 @@ linkify = [
 
 [[package]]
 name = "marketmind"
-version = "4.0.0"
+version = "5.0.0"
 source = { editable = "." }
 dependencies = [
+    { name = "cryptography" },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "keyring" },
@@ -1383,6 +1384,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "cryptography", specifier = ">=46" },
     { name = "fastapi", specifier = ">=0.170,<1" },
     { name = "httpx", specifier = ">=0.29,<1" },
     { name = "keyring", specifier = ">=25,<26" },

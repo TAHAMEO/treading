@@ -17,6 +17,8 @@ MAX_AMOUNT = Decimal("1e15")
 class LedgerName(StrEnum):
     PRACTICE = "PRACTICE"
     PAPER = "PAPER"
+    CHALLENGE = "CHALLENGE"
+    """A small paper account of its own: how far does a little money get at the normal limits?"""
     REAL_RECORD = "REAL_RECORD"
     INVESTING = "INVESTING"
 
@@ -31,10 +33,11 @@ class Kind(StrEnum):
     REVERSAL = "REVERSAL"
 
 
-SIMULATED = (LedgerName.PRACTICE, LedgerName.PAPER)
+SIMULATED = (LedgerName.PRACTICE, LedgerName.PAPER, LedgerName.CHALLENGE)
 ALLOWED: dict[LedgerName, frozenset[Kind]] = {
     LedgerName.PRACTICE: frozenset({Kind.DEPOSIT, Kind.WITHDRAWAL, Kind.TRADE_PNL, Kind.FEE}),
     LedgerName.PAPER: frozenset({Kind.DEPOSIT, Kind.WITHDRAWAL, Kind.TRADE_PNL, Kind.FEE}),
+    LedgerName.CHALLENGE: frozenset({Kind.DEPOSIT, Kind.WITHDRAWAL, Kind.TRADE_PNL, Kind.FEE}),
     LedgerName.REAL_RECORD: frozenset({Kind.DEPOSIT, Kind.WITHDRAWAL, Kind.TRADE_PNL, Kind.FEE}),
     LedgerName.INVESTING: frozenset({Kind.BUY, Kind.SELL}),
 }

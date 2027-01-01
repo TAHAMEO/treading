@@ -257,10 +257,15 @@ def test_two_markets_that_move_together_count_as_one_trade(w):  # noqa: F811
     gold, spot, btc, eth, demo = (INSTRUMENTS[k] for k in ("XAU-PERP", "XAUUSD", "BTC-PERP", "ETH-PERP", "DEMO-GOLD"))
     assert related(btc, eth) and related(gold, spot) and not related(gold, btc) and not related(demo, gold)
     setup = Setup("e", "ETH-PERP", "4h", "smart_breakout", Side.LONG, w.now, w.now + H4, 3000.0, 2900.0, None, "x", 3.0)
-    assert w.e._related_trade(setup) == ""
+    paper = LedgerName.PAPER
+    assert w.e._related(setup, paper) == ("", 0)
     already_open(w, "BTC-PERP")
-    assert w.e._related_trade(setup) == btc.name and w.e._related_trade(replace(setup, side=Side.SHORT)) == ""
-    assert w.e._related_trade(replace(setup, symbol="XAU-PERP")) == ""
+    risk = w.e.broker.open_trades(paper)[0].open_risk
+    assert risk > 0 and w.e._related(setup, paper) == (btc.name, risk)
+    assert w.e._related(replace(setup, side=Side.SHORT), paper) == ("", risk)
+    assert w.e._related(replace(setup, symbol="BTC-PERP"), paper) == ("", risk)
+    assert w.e._related(replace(setup, symbol="XAU-PERP"), paper) == ("", 0)
+    assert w.e._related(setup, LedgerName.CHALLENGE) == ("", 0)
 
 
 def test_the_fall_from_the_best_counts_trading_only_and_can_start_again(w):  # noqa: F811

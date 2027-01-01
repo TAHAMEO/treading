@@ -134,7 +134,7 @@ async def test_claude_can_only_read(client, monkeypatch):
     monkeypatch.setattr(mcp_server, "_get", lambda path: client.get(path).json())
     server = mcp_server.build()
     tools = await server.list_tools()
-    assert len(tools) == 19
+    assert len(tools) == 26
     client.engine.db.execute(
         "INSERT INTO research(ts, symbol, strategy, timeframe, cost_profile, fingerprint, body) VALUES (1,?,?,'1h',?,'f',?)",
         ("BTC-PERP", "squeeze_breakout", "BTC-PERP", json.dumps(STUDY)),

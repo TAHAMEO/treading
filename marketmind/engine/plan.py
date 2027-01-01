@@ -50,6 +50,13 @@ def win_dial() -> dict[str, Any]:
     return found
 
 
+@cache
+def cost_cases() -> dict[str, Any]:
+    """Every idea that may trade, with costs as they are, half more, and double."""
+    found: dict[str, Any] = json.loads(LONG_CHECK.with_name("cost_cases.json").read_text(encoding="utf-8"))
+    return found
+
+
 def market_group(inst: Instrument) -> str:
     """Which part of the long check speaks for a market. Gold depends on whose costs are paid."""
     if not inst.is_gold:

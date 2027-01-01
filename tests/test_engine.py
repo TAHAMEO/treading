@@ -46,7 +46,8 @@ class World:
 @pytest.fixture
 def w(tmp_path, monkeypatch):
     clock = [NOW]
-    for module in ("engine.app", "engine.commands", "api.views"):
+    for module in ("engine.app", "engine.commands", "engine.duties", "engine.assistant", "api.views", "api.record_views",
+                   "api.reports"):  # fmt: skip
         monkeypatch.setattr(f"marketmind.{module}.now_ms", lambda: clock[0])
     world = World(tmp_path, clock)
     yield world

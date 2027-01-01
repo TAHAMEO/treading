@@ -19,10 +19,11 @@ from marketmind import __version__
 from marketmind.core.clock import gold_market_open, now_ms, sessions, utc_day
 from marketmind.core.instruments import INSTRUMENTS
 from marketmind.core.logs import RECENT, redact
-from marketmind.core.types import TIMEFRAMES, Side
+from marketmind.core.types import TIMEFRAMES, Bar, Side
 from marketmind.data import cftc, history
 from marketmind.engine import insight
 from marketmind.engine import plan as plans
+from marketmind.engine.analysis import Analysis
 from marketmind.engine.app import Engine
 from marketmind.engine.market import CHANNEL_NAMES
 from marketmind.evidence.readings import combine
@@ -112,13 +113,18 @@ def chart(e: Engine, symbol: str, timeframe: str) -> dict[str, Any]:
     now = now_ms()
     state = e.states[symbol]
     status, text = state.bars_status(timeframe, now)
-    bars = state.bars.get(timeframe, [])[-CHART_BARS:]
+    return page({**chart_of(symbol, timeframe, state.bars.get(timeframe, []), e.analysis(symbol, timeframe)),
+                 "status": status, "text": text})  # fmt: skip
+
+
+def chart_of(symbol: str, timeframe: str, every: list[Bar], a: Analysis | None) -> dict[str, Any]:
+    """Candles and lines. Shared by the live chart and the replay, so both are drawn from the same sums."""
+    bars = every[-CHART_BARS:]
     out: dict[str, Any] = {
-        "symbol": symbol, "timeframe": timeframe, "step": TIMEFRAMES[timeframe], "status": status, "text": text,
+        "symbol": symbol, "timeframe": timeframe, "step": TIMEFRAMES[timeframe],
         "bars": [[b.ts, b.open, b.high, b.low, b.close, b.volume, b.closed] for b in bars],
         "lines": {}, "events": [], "profile": None, "vwap": None, "state": None,
     }  # fmt: skip
-    a = e.analysis(symbol, timeframe)
     if a and bars:
         first = bars[0].ts
         keep = a.context.s.ts >= first
@@ -130,7 +136,7 @@ def chart(e: Engine, symbol: str, timeframe: str) -> dict[str, Any]:
         out["events"] = [ev.to_dict() for ev in a.context.events if ev.confirm_ts >= first]
         out["profile"] = asdict(a.profile) if a.profile else None
         out["vwap"], out["state"] = a.vwap, a.state
-    return page(out)
+    return out
 
 
 def plan(e: Engine, symbol: str, timeframe: str) -> dict[str, Any]:

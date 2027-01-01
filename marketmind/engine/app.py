@@ -14,29 +14,33 @@ from collections.abc import Awaitable, Callable, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, replace
 from decimal import Decimal
+from functools import cached_property
 from pathlib import Path
 from typing import Any
 
 import httpx
 import keyring
 
+from marketmind.core import computer
 from marketmind.core.clock import day_start, now_ms, utc_day
 from marketmind.core.instruments import INSTRUMENTS, Instrument, gold_at_broker_costs, related
 from marketmind.core.logs import write_crash_report
+from marketmind.core.settings import Settings
 from marketmind.core.types import TIMEFRAMES, Availability, Reading, Setup, Side, to_decimal
 from marketmind.data import cftc, history, mt5_readonly
 from marketmind.data.demo import DemoFeed
 from marketmind.data.okx import OkxError, OkxFeed, OkxRest
 from marketmind.data.recorder import FLUSH_MS, Recorder
-from marketmind.engine import insight, plan, store
+from marketmind.engine import backup, challenge, insight, plan, shadow, store
 from marketmind.engine.analysis import HIGHER, Analysis, analyse
 from marketmind.engine.desk import Desk
+from marketmind.engine.duties import LATE_FRAMES_MS, Duties
 from marketmind.engine.market import MarketState
 from marketmind.evidence.readings import View, combine, read_all
 from marketmind.features.volatility import Series, to_series
 from marketmind.ledger.ledger import LedgerBook, LedgerName
 from marketmind.paper import broker as paper
-from marketmind.research import batch, forecast, journal, prediction
+from marketmind.research import batch, forecast, journal, prediction, three_way
 from marketmind.risk.gate import GateInput, GateResult, evaluate
 from marketmind.strategy.score import FRAMES
 from marketmind.strategy.signals import GRID, STRATEGIES, Params, Signal
@@ -44,22 +48,19 @@ from marketmind.strategy.signals import GRID, STRATEGIES, Params, Signal
 log = logging.getLogger("marketmind.engine")
 SETUP_TIMEFRAMES = ("15m", "1h", "2h", "3h", "4h")
 CHART_CANDLES = 1500
-LATE_FRAMES_MS = 90_000
-"""How long a setup waits for the candles of the other timeframes that closed at the same moment."""
 AUTO_WINDOW = 4
 """An automatic paper trade may start only in the first quarter of the candle after its signal."""
 ZERO = Decimal(0)
 WEEK_MS = 7 * 86_400_000
 OFFLINE_GAP_MS = 60_000
 BUSY_SECONDS = 0.5
-MARKETS = {"BTC-PERP": "BTC", "ETH-PERP": "ETH"}
-"""What the prediction model calls each market. Everything else here is gold."""
 
 
 class Engine:
     def __init__(self, folder: Path, online: bool = True) -> None:
         self.folder = folder
         folder.mkdir(parents=True, exist_ok=True)
+        restored = backup.put_back(folder)
         self.db = store.connect(folder / "marketmind.db")
         self.market_db = sqlite3.connect(folder / "history.db", check_same_thread=False)
         self.market_db.executescript(history.SCHEMA)
@@ -81,6 +82,11 @@ class Engine:
         self.study_lines: dict[int, dict[str, Any]] = {}
         self.job: dict[str, Any] = {"running": False, "text": "", "error": ""}
         self.notices: deque[dict[str, Any]] = deque(maxlen=100)
+        if restored:
+            self.notice("info", restored)
+        self.duties = Duties(self)
+        self.claude_ts: int | None = None
+        """When Claude last read something here."""
         self.heartbeat: dict[str, int] = {}
         self.faults: dict[str, str] = {}
         self.lag_ms = 0.0
@@ -115,12 +121,14 @@ class Engine:
             self._spawn("forecast", self._forecast_loop)
         self.restart_mt5()
         self._spawn("engine", self._loop)
+        self._spawn("jobs", self.duties.keep)
 
     async def stop(self) -> None:
         tasks = [*self._tasks.values(), *self._jobs]
         for t in tasks:
             t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        await self.duties.stop()
         if self._client:
             await self._client.aclose()
         self.recorder.flush(now_ms())
@@ -206,8 +214,12 @@ class Engine:
                 if self.settings.record_market_data and not state.inst.simulated and state.book.usable:
                     self.recorder.sample(state, now)
             self._find_setups(state, now)
-        if second and self.settings.auto_paper:
-            self._auto_trade(now)
+        if second:
+            self.duties.issue_forecasts(now)
+            if self.settings.auto_paper:
+                self._auto_trade(now)
+            if self.settings.challenge_on and challenge.current(self.db):
+                self._auto_trade(now, for_challenge=True)
         self._watch_trades(now)
         self._watch_alerts(now)
         self.setups = {k: s for k, s in self.setups.items() if now < s.expires_ts}
@@ -235,6 +247,19 @@ class Engine:
         result = analyse(bars, timeframe, frames, state.inst.costs)
         self._analysis[key] = (stamp, result)
         return result
+
+    @cached_property
+    def computer(self) -> dict[str, Any]:
+        return computer.look(self.folder)
+
+    def voting(self, symbol: str) -> tuple[str, ...]:
+        return tuple(f for f in FRAMES if self.states[symbol].bars.get(f))
+
+    def frame_until(self, symbol: str, timeframe: str, until: int) -> Series | None:
+        """The candles of a voting timeframe that had closed by an earlier moment."""
+        step = TIMEFRAMES[timeframe]
+        rows = [b for b in self.states[symbol].closed_bars(timeframe) if b.ts + step <= until]
+        return to_series(rows) if rows else None
 
     def _frame(self, symbol: str, timeframe: str) -> Series | None:
         """The closed candles of one voting timeframe, read again only when a new one closed."""
@@ -277,7 +302,7 @@ class Engine:
             return None
         known = self._predictions.get(symbol)
         if known is None or known[0] is not a:
-            market = MARKETS.get(symbol, "gold")
+            market = three_way.market_of(symbol)
             known = self._predictions[symbol] = (a, prediction.predict(a.context.s, a.context.frames, market))
         return known[1]
 
@@ -303,6 +328,8 @@ class Engine:
             a = self.analysis(symbol, timeframe)
             if a is None:
                 continue
+            if not state.inst.simulated:
+                shadow.follow(self.db, symbol, timeframe, a.context, state.inst.costs)
             for strategy in STRATEGIES.values():
                 if timeframe not in strategy.timeframes:
                     continue
@@ -322,6 +349,10 @@ class Engine:
         if setup.id not in self.setups:
             self.setups[setup.id] = setup
             log.info("setup found", extra={"cid": setup.id})
+            if not inst.simulated:
+                first = self.judge(setup, now_ms()).primary
+                blocker = (first.code, first.message) if first else ("", "Allowed")
+                shadow.write(self.db, setup, sig.reward, shadow.market_now(a.context), inst.costs.name, blocker)
             self.notice("info", f"New {timeframe} setup on {inst.name}. {sig.reason}")
 
     # --- the gate -------------------------------------------------------------------------------------
@@ -349,15 +380,23 @@ class Engine:
         slow = ("The engine is not keeping up.",) if now - beat > 5000 else ()
         return (*self.faults.values(), *slow)
 
-    def judge(self, setup: Setup, now: int) -> GateResult:
+    def limits_for(self, ledger: LedgerName) -> Settings:
+        """The challenge account has its own risk per trade. Every other limit is the same for all accounts."""
+        if ledger is not LedgerName.CHALLENGE:
+            return self.settings
+        return self.settings.model_copy(update={"risk_per_trade_pct": self.settings.challenge_risk_pct})
+
+    def judge(self, setup: Setup, now: int, ledger: LedgerName | None = None) -> GateResult:
         state = self.states[setup.symbol]
-        account = self.account(paper.ledger_for(state.inst), now)
+        ledger = ledger or paper.ledger_for(state.inst)
+        account = self.account(ledger, now)
+        same_way, linked_risk = self._related(setup, ledger)
         bars_status, note = state.bars_status(setup.timeframe, now)
         own = [(r["ts"], r["name"]) for r in self.db.execute("SELECT ts, name FROM events")]
         events = tuple(sorted(own + self.desk.news.big()))
         return evaluate(
             GateInput(
-                now=now, inst=state.inst, settings=self.settings, system_errors=self.system_errors(now),
+                now=now, inst=state.inst, settings=self.limits_for(ledger), system_errors=self.system_errors(now),
                 quote=state.quote if state.connected else None,
                 bars_ok=bars_status is Availability.VERIFIED, bars_note=note,
                 book_ok=state.book.usable, side=setup.side,
@@ -366,19 +405,22 @@ class Engine:
                 equity=account["equity"], day_start_equity=account["day_start"],
                 week_start_equity=account["week_start"], open_risk=account["open_risk"],
                 open_trades=int(account["open_trades"]), peak_equity=account["peak"],
-                related_trade=self._related_trade(setup), events=events,
+                related_trade=same_way, related_risk=linked_risk, events=events,
                 calendar_read=self.desk.news.covers(now),
             )
         )  # fmt: skip
 
-    def _related_trade(self, setup: Setup) -> str:
-        """The name of another market that moves with this one and already has a trade the same way."""
-        mine = self.states[setup.symbol].inst
-        for t in self.broker.open_trades():
+    def _related(self, setup: Setup, ledger: LedgerName) -> tuple[str, Decimal]:
+        """Another market that moves with this one and has a trade the same way, and what all linked trades still risk."""
+        mine, name, risk = self.states[setup.symbol].inst, "", ZERO
+        for t in self.broker.open_trades(ledger):
             other = self.states[t.symbol].inst
-            if t.symbol != setup.symbol and t.side is setup.side and related(mine, other):
-                return other.name
-        return ""
+            if t.symbol == setup.symbol:
+                risk += t.open_risk
+            elif related(mine, other):
+                risk += t.open_risk
+                name = name or (other.name if t.side is setup.side else "")
+        return name, risk
 
     def readings(self, symbol: str, timeframe: str, now: int) -> list[Reading]:
         higher = HIGHER.get(timeframe)
@@ -389,23 +431,30 @@ class Engine:
             )
         )  # fmt: skip
 
-    def open_paper_trade(self, setup: Setup, now: int) -> int:
+    def open_paper_trade(self, setup: Setup, now: int, ledger: LedgerName | None = None) -> int:
         """The gate runs again at this exact moment. An earlier green light on screen counts for nothing."""
-        result = self.judge(setup, now)
+        result = self.judge(setup, now, ledger)
         inst = self.states[setup.symbol].inst
         readings = self.readings(setup.symbol, setup.timeframe, now)
         evidence = {"groups": combine(readings), "readings": [asdict(r) for r in readings]}
         hold = paper.MAX_HOLD_BARS * TIMEFRAMES[setup.timeframe]
-        trade_id = self.broker.open(setup, result, inst, now, hold, evidence)
+        trade_id = self.broker.open(setup, result, inst, now, hold, evidence, ledger or paper.ledger_for(inst))
         self.checked[trade_id] = now
         return trade_id
 
-    def taken(self, setup: Setup) -> bool:
+    def taken(self, setup: Setup, ledger: LedgerName | None = None) -> bool:
         """An idea holds one trade per market at a time, whatever the candle length, as in the tests."""
         return bool(
             self.db.execute(
-                "SELECT 1 FROM trades WHERE symbol=? AND strategy=? AND ((timeframe=? AND opened_ts>=?) OR status='OPEN')",
-                (setup.symbol, setup.strategy, setup.timeframe, setup.created_ts),
+                "SELECT 1 FROM trades WHERE ledger=? AND symbol=? AND strategy=? "
+                "AND ((timeframe=? AND opened_ts>=?) OR status='OPEN')",
+                (
+                    (ledger or paper.ledger_for(self.states[setup.symbol].inst)).value,
+                    setup.symbol,
+                    setup.strategy,
+                    setup.timeframe,
+                    setup.created_ts,
+                ),
             ).fetchone()
         )
 
@@ -413,22 +462,37 @@ class Engine:
         """The tests enter as soon as the candle closes. Much later it is a different trade, so the app no longer takes it."""
         return now - setup.created_ts > TIMEFRAMES[setup.timeframe] // AUTO_WINDOW
 
-    def _auto_trade(self, now: int) -> None:
+    def _auto_trade(self, now: int, for_challenge: bool = False) -> None:
         """Takes allowed setups of the chosen idea, where it passed the long check, one per market like in the tests."""
         for setup in sorted(self.setups.values(), key=lambda s: (s.created_ts, TIMEFRAMES[s.timeframe])):
             if setup.strategy != self.settings.auto_idea or not plan.earned(setup.strategy, self.states[setup.symbol].inst):
                 continue
-            if self.late(setup, now) or self.taken(setup) or self.judge(setup, now).primary is not None:
+            ledger = paper.ledger_for(self.states[setup.symbol].inst)
+            if for_challenge:
+                if ledger is not LedgerName.PAPER:
+                    continue
+                ledger = LedgerName.CHALLENGE
+            if self.late(setup, now) or self.taken(setup, ledger) or self._sideways(setup):
+                continue
+            if self.judge(setup, now, ledger).primary is not None:
                 continue
             self.db.execute("BEGIN IMMEDIATE")
             try:
-                trade_id = self.open_paper_trade(setup, now)
+                trade_id = self.open_paper_trade(setup, now, ledger)
                 self.db.execute("COMMIT")
             except BaseException:
                 self.db.execute("ROLLBACK")
                 raise
             name = self.states[setup.symbol].inst.name
-            self.notice("info", f"Paper trade {trade_id} opened by itself: {STRATEGIES[setup.strategy].name}, {name}.")
+            kind = "Challenge" if ledger is LedgerName.CHALLENGE else "Paper"
+            self.notice("info", f"{kind} trade {trade_id} opened by itself: {STRATEGIES[setup.strategy].name}, {name}.")
+
+    def _sideways(self, setup: Setup) -> bool:
+        """The stricter Smart breakout. It is off until its forward test has passed and the owner turns it on."""
+        if not self.settings.skip_range or setup.strategy != "smart_breakout":
+            return False
+        row = self.db.execute("SELECT market FROM signals WHERE id = ?", (setup.id,)).fetchone()
+        return row is not None and row["market"] == shadow.RANGE
 
     # --- open trades and alerts ------------------------------------------------------------------------
     def _watch_trades(self, now: int) -> None:
@@ -538,6 +602,13 @@ class Engine:
         self.checked.pop(t.id, None)
         words = {"STOP": "hit its stop", "TARGET": "hit its target", "TIME": "reached its time limit"}
         self.notice("info", f"Paper trade {t.id} {words.get(reason, 'was closed')}. Result {net:+.2f} USD.")
+        self.settle_challenge(t.ledger, ts)
+
+    def settle_challenge(self, ledger: LedgerName, now: int) -> None:
+        if ledger is LedgerName.CHALLENGE:
+            line = challenge.settle(self.db, self.ledger, len(self.broker.open_trades(ledger)), now)
+            if line:
+                self.notice("alert", line)
 
     def _save_checked(self) -> None:
         self.db.executemany(

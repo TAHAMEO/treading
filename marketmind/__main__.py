@@ -1,11 +1,13 @@
-"""Start the app:  marketmind        Start the Claude connection:  marketmind mcp"""
+"""Start the app: marketmind    The Claude connection: marketmind mcp    Put a backup back: marketmind restore"""
 
 from __future__ import annotations
 
 import argparse
+import getpass
 import os
 import shutil
 import socket
+import sqlite3
 import subprocess  # nosec B404
 import sys
 import threading
@@ -49,9 +51,34 @@ def _open_when_ready(url: str) -> None:
         time.sleep(0.1)
 
 
+def copies(mode: str, folder: Path, file: Path | None, url: str) -> None:
+    """Works without the app, so damaged records can be replaced even when the app does not start."""
+    from marketmind.core.clock import now_ms
+    from marketmind.engine import backup
+
+    try:
+        if mode == "backup":
+            print(f"Saved and checked: {backup.daily(folder, now_ms())}")
+            return
+        if already_running(url):
+            raise backup.BackupError("MarketMind is running. Close it first.")
+        rows = backup.listed(folder)
+        if file is None and not rows:
+            raise backup.BackupError("There is no backup yet.")
+        chosen = file or backup.folder_of(folder) / rows[0]["name"]
+        body = chosen.read_bytes()
+        password = getpass.getpass("Password of this backup: ") if body.startswith(backup.MAGIC) else ""
+        backup.lay_ready_bytes(folder, body, password)
+        print(f"{backup.put_back(folder)}\nUsed: {chosen}")
+    except (backup.BackupError, OSError, sqlite3.Error) as error:
+        print(f"Nothing was changed. {error}")
+        raise SystemExit(1) from None
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="marketmind", description="Market research and paper trading on your computer.")
-    parser.add_argument("mode", nargs="?", choices=["app", "mcp"], default="app")
+    parser.add_argument("mode", nargs="?", choices=["app", "mcp", "backup", "restore"], default="app")
+    parser.add_argument("file", nargs="?", type=Path, help="for restore: the copy to put back (the newest one without it)")
     parser.add_argument("--port", type=int, default=int(os.environ.get("MARKETMIND_PORT", "8750")))
     parser.add_argument("--data", type=Path, default=None, help="where your records are kept")
     parser.add_argument("--offline", action="store_true", help="practice data only, no internet")
@@ -62,6 +89,10 @@ def main() -> None:
         from marketmind.api.mcp_server import main as run_mcp
 
         run_mcp()
+        return
+
+    if args.mode in ("backup", "restore"):
+        copies(args.mode, args.data or data_folder(), args.file, f"http://127.0.0.1:{args.port}")
         return
 
     import uvicorn

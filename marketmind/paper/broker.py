@@ -97,10 +97,30 @@ class PaperBroker:
         rows = self.db.execute("SELECT * FROM trades WHERE status = 'OPEN' ORDER BY id").fetchall()
         return [t for t in map(_trade, rows) if ledger is None or t.ledger is ledger]
 
-    def open(self, setup: Setup, gate: GateResult, inst: Instrument, now: int, hold_ms: int, evidence: Any) -> int:
+    def adds_up(self, ledger: LedgerName) -> bool:
+        """Every account line of a trade, added up again and held against the trade itself."""
+        booked: dict[int, Decimal] = {}
+        for x in self.book.entries(ledger):
+            if "trade" in x.meta:
+                booked[x.meta["trade"]] = booked.get(x.meta["trade"], ZERO) + x.amount
+        rows = self.db.execute("SELECT * FROM trades WHERE ledger = ?", (ledger.value,)).fetchall()
+        for r in rows:
+            closed = r["status"] == "CLOSED"
+            gross, costs = (r["gross"], r["costs"]) if closed else (r["banked_gross"], r["banked_costs"])
+            if booked.pop(r["id"], ZERO) != Decimal(gross) - Decimal(costs):
+                return False
+        return not booked
+
+    def open(
+        self, setup: Setup, gate: GateResult, inst: Instrument, now: int, hold_ms: int, evidence: Any,
+        ledger: LedgerName | None = None,
+    ) -> int:  # fmt: skip
         size, entry = gate.size, gate.entry
         if gate.primary is not None or size is None or entry is None or not size.ok:
             raise ValueError("The safety gate did not allow this trade.")
+        ledger = ledger or ledger_for(inst)
+        if (ledger is LedgerName.PRACTICE) != inst.simulated:
+            raise ValueError("Made-up prices and real prices never share an account.")
         stop = to_decimal(setup.stop)
         early = entry + to_decimal(setup.half) * (entry - stop)
         half = str(early.quantize(Decimal(1).scaleb(-inst.decimals - 1))) if setup.half else ""
@@ -109,8 +129,8 @@ class PaperBroker:
             "opened_ts, checked_ts, expires_ts, status, reason, evidence, trail, best, moved_ts, half, open_risk, score) "
             "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'OPEN',?,?,?,?,?,?,?,?)",
             (
-                ledger_for(inst).value, inst.symbol, setup.strategy, setup.timeframe, setup.side.value, str(size.volume),
-                str(size.volume * inst.contract_size), str(entry), str(stop),
+                ledger.value, inst.symbol, setup.strategy, setup.timeframe, setup.side.value,
+                str(size.volume), str(size.volume * inst.contract_size), str(entry), str(stop),
                 "" if setup.target is None else str(to_decimal(setup.target)), str(size.loss_at_stop), now, now,
                 NO_LIMIT if setup.trail else now + hold_ms, setup.reason, json.dumps(evidence), setup.trail,
                 str(to_decimal(setup.entry)), setup.created_ts,

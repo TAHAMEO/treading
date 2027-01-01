@@ -56,6 +56,25 @@ def status() -> dict[str, Any]:
     }
 
 
+def disconnect() -> dict[str, Any]:
+    """Takes only this app's entry out again, and keeps a copy of the file as it was."""
+    for path in config_files():
+        data = _read(path)
+        if data is None:
+            return {"ok": False, "error": "Claude Desktop's settings file could not be read, so it was left alone."}
+        if NAME in (data.get("mcpServers") or {}):
+            shutil.copy2(path, path.with_name(f"{path.name}.backup-{now_ms()}"))
+            del data["mcpServers"][NAME]
+            _write(path, data)
+    return {"ok": True}
+
+
+def _write(path: Path, data: dict[str, Any]) -> None:
+    part = path.with_name(path.name + ".new")
+    part.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    part.replace(path)
+
+
 def connect() -> dict[str, Any]:
     """Adds one entry to Claude Desktop's settings, keeping everything else and a backup copy."""
     files = config_files()
@@ -71,7 +90,5 @@ def connect() -> dict[str, Any]:
         if path.exists():
             shutil.copy2(path, path.with_name(f"{path.name}.backup-{now_ms()}"))
         data.setdefault("mcpServers", {})[NAME] = server_entry()
-        part = path.with_name(path.name + ".new")
-        part.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-        part.replace(path)
+        _write(path, data)
     return {"ok": True}

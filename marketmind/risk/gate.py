@@ -40,6 +40,8 @@ class GateInput:
     open_risk: Decimal
     open_trades: int
     peak_equity: Decimal
+    related_risk: Decimal
+    """What open trades in linked markets still risk, whichever way they go."""
     related_trade: str
     """The name of a related market that already has a trade the same way, or nothing."""
     events: tuple[tuple[int, str], ...]
@@ -241,6 +243,14 @@ def _open_risk(g: GateInput) -> Outcome:
     return total <= limit, f"Total open risk would be {total:.2f} against a limit of {limit:.2f}."
 
 
+def _group_risk(g: GateInput) -> Outcome:
+    if not g.related_risk.is_finite() or g.related_risk < 0:
+        return False, "The risk in linked markets could not be worked out."
+    limit = g.equity * g.settings.max_group_risk_pct / 100
+    total = g.related_risk + _size(g).loss_at_stop
+    return total <= limit, f"Risk in markets that move together would be {total:.2f} against a limit of {limit:.2f}."
+
+
 def _count(g: GateInput) -> Outcome:
     ok = g.open_trades < g.settings.max_open_trades
     return ok, f"{g.open_trades} of {g.settings.max_open_trades} trades are open."
@@ -284,6 +294,7 @@ CHECKS: tuple[tuple[int, str, str, Callable[[GateInput], Outcome]], ...] = (
     (142, "WEEKLY_LOSS", "Weekly loss limit", _weekly),
     (145, "DRAWDOWN", "Fall from the best", _drawdown),
     (150, "OPEN_RISK", "Total open risk", _open_risk),
+    (155, "GROUP_RISK", "Linked markets together", _group_risk),
     (160, "OPEN_TRADES", "Number of trades", _count),
     (170, "RELATED_MARKET", "Related markets", _related),
 )

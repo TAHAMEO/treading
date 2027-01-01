@@ -16,9 +16,9 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from marketmind.core.clock import now_ms, utc_day
 from marketmind.core.instruments import INSTRUMENTS, get_instrument
-from marketmind.core.settings import Settings
+from marketmind.core.settings import CAREFUL, Settings
 from marketmind.core.types import TIMEFRAMES, Setup, Side
-from marketmind.engine import store
+from marketmind.engine import backup, challenge, registry, shadow, store
 from marketmind.engine.app import Engine
 from marketmind.ledger.ledger import Kind, LedgerError, LedgerName
 from marketmind.paper import fills
@@ -101,6 +101,27 @@ class Alert(Payload):
     price: Money
 
 
+class Tags(TradeId):
+    tags: list[Annotated[str, Field(min_length=1, max_length=24, pattern=r"^[\w +\-]+$")]] = Field(max_length=8)
+
+
+class NewChallenge(Payload):
+    start: Annotated[Decimal, Field(ge=5, le=1000, allow_inf_nan=False, max_digits=6, decimal_places=2)] = challenge.START
+    goal: Annotated[Decimal, Field(ge=6, le=100_000, allow_inf_nan=False, max_digits=8, decimal_places=2)] = challenge.GOAL
+
+
+class Name(Payload):
+    name: str = Field(min_length=1, max_length=80)
+
+
+class FirstRun(Payload):
+    language: Literal["en", "ur"]
+    watchlist: list[Literal["XAU-PERP", "XAUUSD", "BTC-PERP", "ETH-PERP"]] = Field(min_length=1, max_length=4)
+    balance: Annotated[Decimal, Field(ge=10, le=10_000_000, allow_inf_nan=False, max_digits=12, decimal_places=2)]
+    desktop_notices: bool
+    auto_paper: bool
+
+
 class History(Payload):
     symbol: Symbol
 
@@ -136,6 +157,17 @@ class Commands:
             "RUN_STUDY": (Study, self._study),
             "FORGET_TRADES": (Empty, self._forget_trades),
             "RUN_ALL_STUDIES": (Empty, self._all_studies),
+            "TAG_TRADE": (Tags, self._tag),
+            "REMOVE_PICTURE": (TradeId, self._remove_picture),
+            "BEGIN_CHALLENGE": (NewChallenge, self._begin_challenge),
+            "END_CHALLENGE": (Empty, self._end_challenge),
+            "RUN_JOB": (Name, self._run_job),
+            "PROMOTE_MODEL": (Name, self._promote),
+            "DROP_CHALLENGER": (Empty, self._drop_challenger),
+            "MODEL_BACK": (Empty, self._model_back),
+            "CHOOSE_BACKUP": (Name, self._choose_backup),
+            "CANCEL_RESTORE": (Empty, self._cancel_restore),
+            "FIRST_RUN": (FirstRun, self._first_run),
         }
 
     def run(self, command_id: str, kind: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -191,9 +223,11 @@ class Commands:
         store.save_settings(self.e.db, settings)
         self.e.settings = settings
 
-    def _settings(self, p: SettingsChange, _: int) -> dict[str, Any]:
+    def _settings(self, p: SettingsChange, now: int) -> dict[str, Any]:
         if "news_checked_day" in p.changes:
             raise Refused("Use the news confirmation button for this.")
+        if p.changes.get("skip_range") is True and not shadow.compare(self.e.db, now)["ready"]:
+            raise Refused("Not proven yet. The stricter idea first has to do better on live signals.")
         before = self.e.settings
         self._save(p.changes)
         if before.gold_costs != self.e.settings.gold_costs:
@@ -272,6 +306,7 @@ class Commands:
         price = fills.exit_price(trade.is_long, side_price, Decimal(0), state.inst.costs.slippage)
         net = self.e.broker.close(trade, price, "MANUAL", now, state.inst)
         self.e.checked.pop(trade.id, None)
+        self.e.settle_challenge(trade.ledger, now)
         return {"net": str(net)}
 
     def _note_trade(self, p: TradeNote, _: int) -> dict[str, Any]:
@@ -282,6 +317,8 @@ class Commands:
     # --- records ----------------------------------------------------------------------------------------
     def _entry(self, p: LedgerEntry, now: int) -> dict[str, Any]:
         kind = Kind(p.kind)
+        if p.ledger is LedgerName.CHALLENGE:
+            raise Refused("Money cannot be added to a running challenge. That would hide how it really went.")
         if p.ledger in (LedgerName.PAPER, LedgerName.PRACTICE):
             if kind not in (Kind.DEPOSIT, Kind.WITHDRAWAL):
                 raise Refused("Paper results come only from paper trades.")
@@ -295,12 +332,71 @@ class Commands:
 
     def _reverse(self, p: Reverse, now: int) -> dict[str, Any]:
         row = self.e.db.execute("SELECT ledger, meta FROM ledger WHERE id = ?", (p.entry_id,)).fetchone()
-        if row and row["ledger"] in ("PAPER", "PRACTICE") and "trade" in json.loads(row["meta"]):
+        if row and row["ledger"] in ("PAPER", "PRACTICE", "CHALLENGE") and "trade" in json.loads(row["meta"]):
             raise Refused("Paper trade results cannot be reversed. That would hide a loss.")
         return {"entry_id": self.e.ledger.reverse(p.entry_id, now, p.note).id}
 
     def _forget_trades(self, _: Empty, __: int) -> dict[str, Any]:
         return {"removed": self.e.db.execute("DELETE FROM own_trades").rowcount}
+
+    # --- journal, challenge, models, backups ------------------------------------------------------------
+    def _tag(self, p: Tags, _: int) -> dict[str, Any]:
+        text = ",".join(dict.fromkeys(t.strip().lower() for t in p.tags if t.strip()))
+        if self.e.db.execute("UPDATE trades SET tags = ? WHERE id = ?", (text, p.trade_id)).rowcount != 1:
+            raise Refused("That trade does not exist.")
+        return {}
+
+    def _remove_picture(self, p: TradeId, _: int) -> dict[str, Any]:
+        self.e.db.execute("DELETE FROM pictures WHERE trade_id = ?", (p.trade_id,))
+        return {}
+
+    def _begin_challenge(self, p: NewChallenge, now: int) -> dict[str, Any]:
+        if self.e.broker.open_trades(LedgerName.CHALLENGE):
+            raise Refused("A trade of the last challenge is still open.")
+        challenge.begin(self.e.db, self.e.ledger, p.start, p.goal, now)
+        self._save({"challenge_on": True})
+        return {}
+
+    def _end_challenge(self, _: Empty, now: int) -> dict[str, Any]:
+        if self.e.broker.open_trades(LedgerName.CHALLENGE):
+            raise Refused("Close its open trade first.")
+        challenge.end(self.e.db, self.e.ledger, "STOPPED", now)
+        self._save({"challenge_on": False})
+        return {}
+
+    def _run_job(self, p: Name, _: int) -> dict[str, Any]:
+        self.e.duties.run(p.name)
+        return {}
+
+    def _promote(self, p: Name, now: int) -> dict[str, Any]:
+        registry.promote(self.e.db, p.name, self.e.duties.duel()["ready"], now)
+        return {}
+
+    def _drop_challenger(self, _: Empty, now: int) -> dict[str, Any]:
+        registry.drop_challenger(self.e.db, now)
+        return {}
+
+    def _model_back(self, _: Empty, now: int) -> dict[str, Any]:
+        return {"model": registry.go_back(self.e.db, now)}
+
+    def _choose_backup(self, p: Name, _: int) -> dict[str, Any]:
+        return backup.lay_ready(self.e.folder, p.name)
+
+    def _cancel_restore(self, _: Empty, __: int) -> dict[str, Any]:
+        (self.e.folder / backup.READY).unlink(missing_ok=True)
+        return {}
+
+    def _first_run(self, p: FirstRun, now: int) -> dict[str, Any]:
+        """The careful limits are a start. They can be changed later, and never beyond the hard ceilings."""
+        book, name = self.e.ledger, LedgerName.PAPER
+        self._save({
+            **CAREFUL, "language": p.language, "watchlist": tuple(dict.fromkeys(p.watchlist)), "setup_done": True,
+            "desktop_notices": p.desktop_notices, "auto_paper": p.auto_paper,
+            "crypto_paper_trading": any(s in ("BTC-PERP", "ETH-PERP") for s in p.watchlist),
+        })  # fmt: skip
+        if not book.entries(name):
+            book.post(name, Kind.DEPOSIT, p.balance, now, "First paper balance")
+        return {}
 
     # --- research ---------------------------------------------------------------------------------------
     def _download(self, p: History, _: int) -> dict[str, Any]:

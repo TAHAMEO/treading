@@ -44,6 +44,7 @@ GOOD_MESSAGES = {
     "DAILY_LOSS": "Today's result is +0.00. The daily loss limit is 200.00.",
     "WEEKLY_LOSS": "The result of the last seven days is +0.00. The weekly loss limit is 500.00.",
     "OPEN_RISK": "Total open risk would be 49.99 against a limit of 200.00.",
+    "GROUP_RISK": "Risk in markets that move together would be 49.99 against a limit of 100.00.",
     "OPEN_TRADES": "0 of 3 trades are open.",
     "DRAWDOWN": "The account is 0.0% below its best. Trading stops at 10%.",
     "RELATED_MARKET": "No related market has a trade in this direction.",
