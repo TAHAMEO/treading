@@ -215,7 +215,11 @@ The win rates came out near what was expected, the money about even. So few trad
 
 ### Trades on live prices
 
-Being measured now.
+**Forced trades, to test the machinery.** I let a second copy of the app open buy and sell trades with small stops on live gold and Bitcoin. 29 Bitcoin trades finished within 45 minutes: 13 won, 16 lost. **All 29 agree with the exchange's own one-minute candles.** They lost money, as expected with stops that small: costs eat everything. They test the app, not the ideas.
+
+**The safety checks worked live too.** The app refused stops so small that costs were larger than the risk, refused Ether while Bitcoin had a trade the same way, and stopped every new trade when the day's loss passed the 2% limit.
+
+**An automatic trade from a real signal, for the first time.** At 22:00 UTC on 1 January Bitcoin closed below its range of 55 candles on 1 hour. The score was 63% (needs 62%). The app opened a sell trade by itself at 47,739.2, with the stop at 49,032.0 and half to be closed at 47,092.8, risking 50 USD. I checked the signal against the exchange's candles. One honest detail: that copy was set to High win rate at 22:00, so I switched it to Smart breakout five minutes later, still inside the allowed first quarter of the candle. The trade was still open when I wrote this.
 
 ### Are the numbers right?
 
@@ -235,7 +239,9 @@ Being measured now.
 | Tests of the code | 581 | 807 |
 | Tests of single screen parts | 49 | 49 |
 | Tests in a real browser, with accessibility | 33 | 53 |
-| Full check rounds on the finished code | 5 of 5 clean | Running |
+| Full check rounds on the finished code | 5 of 5 clean | 5 of 5 clean, each with the tests in a different order |
+
+Each round runs 18 checks. Between rounds four and five one test was changed: a Windows-only test still expected the old number of questions the app may ask MetaTrader 5, and failed on a clean Windows computer. With the right number, all tests pass there too, and `MarketMind.bat` installs and starts.
 
 Every screen is now also tested at phone width.
 
