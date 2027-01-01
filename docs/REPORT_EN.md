@@ -107,6 +107,7 @@ There are now 40, twice as many as before, each tested on 9 timeframes with the 
 
 - **Best timeframes: 3 hours, 4 hours and 1 day.** 5, 10 and 15 minutes are the worst, mostly because of costs.
 - **None of the 20 newer indicators is clearly ahead.** With 720 tries, a few good-looking results are expected by luck.
+- **Do not be misled by single bright cells,** such as 68% for "Price and EMA 200" on 1 day in crypto. Some cells on 1 day have far too few trades to mean anything.
 - I also gave the opinions of 39 indicators to the score. It did not get better, so they were left out.
 
 **Gold, 2009 to 2026**
@@ -175,7 +176,7 @@ All connections are on one screen. They can only read.
 
 | | What it does | How it was tested |
 |---|---|---|
-| **Binance prices** | Shown beside the app's prices. Bitcoin and Ether were 0.1% apart or less | Live |
+| **Binance prices** | Shown beside the app's prices. Bitcoin and Ether were about 0.1% apart | Live |
 | **Binance account** | Balances, open futures trades and results. A key that can do more than read is refused | **Made-up answers only.** Binance blocks the country of my test computer |
 | **Exness and other MT5 brokers** | Gold price, balance, open trades, and finished trades. A password that can trade is refused | **Made-up answers only.** I have no account |
 | **Your trade files** | Bring in a file from Exness, MT5 or Binance. The app names the habits that cost you most | Made-up files. I could not confirm the Exness column names on an official page |
@@ -214,7 +215,7 @@ The win rates came out near what was expected, the money about even. So few trad
 
 ### Trades on live prices
 
-@@LIVE@@
+Being measured now.
 
 ### Are the numbers right?
 
@@ -231,10 +232,10 @@ The win rates came out near what was expected, the money about even. So few trad
 
 | | 3.0 | 4.0 |
 |---|---|---|
-| Tests of the code | 581 | @@PY@@ |
+| Tests of the code | 581 | 807 |
 | Tests of single screen parts | 49 | 49 |
 | Tests in a real browser, with accessibility | 33 | 53 |
-| Full check rounds on the finished code | 5 of 5 clean | @@ROUNDS@@ |
+| Full check rounds on the finished code | 5 of 5 clean | Running |
 
 Every screen is now also tested at phone width.
 
@@ -242,7 +243,7 @@ A program also puts small deliberate mistakes into the new code, one at a time, 
 
 ![Mistakes noticed](images/report/caught.svg)
 
-**The first result was poor:** only 14 of 41 noticed. I then wrote tests that work out the numbers a second way. I looked through those that are still missed. Most change nothing you could notice, such as waiting 6 minutes instead of 5. @@MUT@@
+**The first result was poor:** only 14 of 41 noticed. I then wrote tests that work out the numbers a second way. I looked through those that are still missed. Most change nothing you could notice, such as waiting 6 minutes instead of 5. In the last sample, after all the new tests, 93 of 120 were noticed (78%). That is less than the nine in ten I reached in 3.0 for the parts that open and close trades, which did not change much.
 
 ### Faults found in this round
 
