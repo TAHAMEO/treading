@@ -21,9 +21,9 @@
    "share": 74
   },
   {
-   "what": "Last sample (116)",
+   "what": "Last sample (120)",
    "share": 78
   }
  ],
- "about": "Small deliberate mistakes put into the new code of version 4.0 one at a time (news, prediction, risk report, safety checks, Binance, own trades, scorer), and the share the tests noticed. 14 of 41 with the first tests; 211 of 287 after exact-number tests; 90 of 116 in a new sample after the last tests. Three different random samples, so they are not the same mistakes. A few more tests were added after the last sample."
+ "about": "Small deliberate mistakes put into the new code of version 4.0 one at a time (news, prediction, risk report, safety checks, Binance, own trades, scorer), and the share the tests noticed. 14 of 41 with the first tests; 211 of 287 after exact-number tests; 93 of 120 in a new sample after the last tests. Three different random samples, so they are not the same mistakes. A few more tests were added after the last sample."
 }
