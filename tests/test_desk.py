@@ -4,25 +4,30 @@ import hashlib
 import hmac
 import json
 import re
+from dataclasses import replace
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
+import keyring.errors
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
 from marketmind.api.server import create_app
+from marketmind.core.clock import now_ms
 from marketmind.core.instruments import INSTRUMENTS
 from marketmind.core.settings import Settings
-from marketmind.core.types import TIMEFRAMES, Side
+from marketmind.core.types import TIMEFRAMES, Quote, Side
 from marketmind.data import binance, mt5_readonly
 from marketmind.engine import plan
 from marketmind.engine.app import Engine
 from marketmind.engine.desk import Desk
 from marketmind.features import trees
 from marketmind.features.volatility import to_series
+from marketmind.ledger.ledger import LedgerName
 from marketmind.news import feeds, tone
 from marketmind.research import journal, prediction
 from marketmind.risk import report
@@ -229,8 +234,6 @@ async def test_the_desk_reads_everything_and_says_what_failed(monkeypatch):
 
 
 def test_big_news_from_the_calendar_stops_a_trade():
-    from dataclasses import replace
-
     unchecked = Settings(news_checked_day="")
     assert evaluate(good_input(settings=unchecked)).primary.code == "NEWS_CHECKED"
     assert evaluate(good_input(settings=unchecked, calendar_read=True)).primary is None
@@ -535,12 +538,126 @@ def test_the_binance_key_never_comes_back(client, monkeypatch, caplog):
     assert secret not in caplog.text
 
 
+def send(client, kind, payload):
+    send.n += 1
+    r = client.post("/api/commands", json={"id": f"desk-test-{send.n}", "type": kind, "payload": payload}, headers=HEADERS)
+    assert r.json()["ok"], r.text
+
+
+send.n = 0
+
+
 def test_risk_counts_an_open_trade(client):
-    e = client.engine
     before = client.get("/api/risk/PRACTICE").json()
     assert before["positions"] == [] and before["stake"] == 0
-    assert {x["name"] for x in before["limits"]} == {"Today", "Seven days", "From the top", "Open trades"}
-    assert set(before["ideas"]) == set(plan.long_check()["ideas"]) and e.desk.account is None
+    assert set(before["ideas"]) == set(plan.long_check()["ideas"])
+    send(client, "ADD_ENTRY", {"ledger": "PRACTICE", "kind": "DEPOSIT", "amount": "10000"})
+    bid = float(client.engine.states["DEMO-GOLD"].quote.bid)
+    idea = {"symbol": "DEMO-GOLD", "side": "long", "stop": f"{bid - 20:.1f}", "target": f"{bid + 60:.1f}"}
+    send(client, "OPEN_OWN_TRADE", idea)
+    after = client.get("/api/risk/PRACTICE").json()
+    (trade,) = client.engine.broker.open_trades(LedgerName.PRACTICE)
+    (p,) = after["positions"]
+    assert p["at_stop"] == pytest.approx(float(trade.open_risk)) and 0 < p["share"] <= 0.0051
+    limits = {x["name"]: x for x in after["limits"]}
+    assert float(limits["Open trades"]["used"]) == pytest.approx(float(trade.open_risk))
+    assert float(limits["Seven days"]["limit"]) == 500 and float(limits["Today"]["limit"]) == 200
+    assert after["worth"] == pytest.approx(float(trade.units) * bid, rel=0.01)
+    assert client.get("/api/risk/PAPER").json()["positions"] == [], "the other account is not touched"
+    send(client, "CLOSE_TRADE", {"trade_id": trade.id})
+
+
+# --- the Binance part of the desk, and what the screens are told ----------------------------------------------
+async def test_the_desk_looks_at_binance_and_again_when_a_key_is_saved(monkeypatch):
+    desk, looks, naps = Desk(), [], []
+
+    async def prices(_):
+        if len(naps) == 1:
+            raise httpx.ConnectError("no line")
+        return {"BTC-PERP": (1.0, 2.0)}
+
+    async def account(_):
+        looks.append(len(naps))
+
+    async def nap(waiting, seconds):
+        waiting.close()
+        naps.append(seconds)
+        if len(naps) == 2:
+            assert "ConnectError" in desk.prices_error and desk.prices, "old prices stay, and the screen says they are old"
+            desk.look_again()
+        if len(naps) == 3:
+            raise InterruptedError
+        raise TimeoutError
+
+    monkeypatch.setattr(binance, "prices", prices)
+    monkeypatch.setattr(desk, "read_account", account)
+    monkeypatch.setattr("marketmind.engine.desk.asyncio.wait_for", nap)
+    with pytest.raises(InterruptedError):
+        await desk.read_binance(httpx.AsyncClient())
+    assert looks == [0, 2] and desk.prices_error == "" and desk.prices_ts > 0
+
+
+async def test_every_state_of_the_account_is_told(monkeypatch):
+    desk, net = Desk(), exchange(RIGHTS)
+
+    def broken():
+        raise keyring.errors.KeyringError("locked")
+
+    monkeypatch.setattr(binance, "saved_key", broken)
+    await desk.read_account(net)
+    assert not desk.has_key and desk.account is None
+    monkeypatch.setattr(binance, "saved_key", lambda: ("k" * 20, "s" * 20))
+    await desk.read_account(net)
+    assert desk.has_key and desk.account is not None and desk.account_error == ""
+    await desk.read_account(exchange({**RIGHTS, "enableWithdrawals": True}))
+    assert desk.account is None and "enableWithdrawals" in desk.account_error
+    await desk.read_account(httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=[1]))))
+    assert desk.account is None and desk.account_error
+    monkeypatch.setattr(binance, "saved_key", lambda: None)
+    await desk.read_account(net)
+    assert not desk.has_key and desk.account_error == ""
+
+
+def test_the_screens_compare_prices_and_name_the_news_ahead(client, monkeypatch):
+    e = client.engine
+    now = now_ms()
+    end = now - now % HOUR
+    for state in (e.states["BTC-PERP"], e.states["XAU-PERP"]):
+        for name, rows in candles(end).items():
+            state.merge_bars(name, rows, now)
+    e.states["BTC-PERP"].quote = Quote(Decimal(100), Decimal(100), now)
+    monkeypatch.setattr(e.desk, "prices", {"BTC-PERP": (101.0, 103.0), "XAU-PERP": (5.0, 7.0)})
+    rows = {x["symbol"]: x for x in client.get("/api/connections").json()["binance"]["prices"]}
+    assert rows["BTC-PERP"]["gap_pct"] == pytest.approx(2) and rows["BTC-PERP"]["same"]
+    assert rows["XAU-PERP"]["ours"] is None is rows["XAU-PERP"]["gap_pct"] and not rows["XAU-PERP"]["same"]
+    big = feeds.Event(now + HOUR, "Jobs Report", "USD", "High", "", "")
+    monkeypatch.setattr(e.desk.news, "events", [big, feeds.Event(now + 30 * HOUR, "Too late", "USD", "High", "", "")])
+    monkeypatch.setattr(
+        e.desk.news, "headlines", {"crypto": [feeds.Headline(now, "Bitcoin falls", "x", "https://x", "crypto")]}
+    )
+    got = client.get("/api/prediction/BTC-PERP").json()
+    assert [h["hours"] for h in got["found"]["horizons"]] == [1, 4, 24] and got["note"] == ""
+    assert [x["name"] for x in got["big_news"]] == ["Jobs Report"] and got["headlines"]["down"] == 1
+    monkeypatch.setattr("marketmind.api.desk_views.gold_market_open", lambda _: False)
+    gold = client.get("/api/prediction/XAU-PERP").json()
+    assert "closed" in gold["note"] and all(h["up"] is None for h in gold["found"]["horizons"])
+
+
+def candles(end):
+    """The newest 1,200 candles of each length, ending with the last full day, hour or so before `end`."""
+    first = end - end % DAY - 833 * DAY
+    rows = random_bars(40_048, 8, price=100, vol=0.2, step=1_800_000)
+    rows = [replace(b, ts=first + i * 1_800_000) for i, b in enumerate(rows)]
+    rows = [b for b in rows if b.ts < end]
+    out = {}
+    for name in {*FRAMES, "1h"}:
+        n = TIMEFRAMES[name] // 1_800_000
+        groups = [rows[i : i + n] for i in range(0, len(rows) - n + 1, n)][-1200:]
+        out[name] = [
+            replace(g[0], high=max(b.high for b in g), low=min(b.low for b in g), close=g[-1].close, closed=True)
+            for g in groups
+        ]
+    return out
 
 
 def test_high_win_rate_signals_do_not_change_later(frames):

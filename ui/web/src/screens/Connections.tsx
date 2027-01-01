@@ -93,6 +93,7 @@ function Binance({ c }: { c: Connections }) {
       <div className="stack">
         {b.prices.length > 0 ? <div className="table-wrap"><table className="slim"><thead><tr><th>Market</th><th className="right">Here</th><th className="right">Binance</th><th className="right">Difference</th></tr></thead><tbody>{b.prices.map((x) => <tr key={x.symbol}><td>{x.name}{!x.same && <div className="tiny faint">PAXG, a coin backed by gold</div>}</td><td className="right num">{price(x.ours, x.decimals)}</td><td className="right num">{price((x.bid + x.ask) / 2, x.decimals)}</td><td className="right num">{x.gap_pct === null ? "–" : `${price(x.gap_pct, 3)}%`}</td></tr>)}</tbody></table></div> : <p className="small muted">{c.online ? b.prices_error || "Reading prices." : "The app runs offline."}</p>}
         {b.prices.some((x) => x.same && Math.abs(x.gap_pct ?? 0) > 0.5) && <Note tone="warn">A price here is more than 0.5% away from Binance. One of the two may be late.</Note>}
+        {b.prices.length > 0 && b.prices_error && <Note tone="warn">{b.prices_error} The prices above are from {atShort(b.prices_ts)}.</Note>}
         {b.account_error && <Note tone="bad">{b.account_error}</Note>}
         {b.account && <BinanceAccount b={b} />}
         {b.has_key ? <button className="btn sm" style={{ justifySelf: "start" }} onClick={() => void forget()}>Remove the key</button> : (
