@@ -277,12 +277,13 @@ def test_the_real_mt5_package_has_everything_the_app_uses():
     real = importlib.import_module("MetaTrader5")
     used = mt5_readonly._Terminal
     names = [*used.__annotations__, *(n for n in vars(used) if not n.startswith("_"))]
-    assert len(names) == 16 and [n for n in names if not hasattr(real, n)] == []
+    assert len(names) == 19 and [n for n in names if not hasattr(real, n)] == []
     native = [t for t in TIMEFRAMES if t not in BUILT_FROM]
     codes = {t: getattr(real, n) for t, n in zip(native, used.__annotations__, strict=True)}
     assert codes == {"1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 16385, "2h": 16386, "4h": 16388, "1d": 16408}
     # No terminal is installed here, so every question must come back empty and never as an invented number.
     assert real.account_info() is None and real.symbol_info_tick("XAUUSD") is None and real.last_error()[0] != 1
+    assert not real.positions_get() and not real.symbols_get() and not real.history_deals_get(0, 1)
 
 
 async def test_engine_starts_and_stops_cleanly(tmp_path):
