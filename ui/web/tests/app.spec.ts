@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { fits } from "./fits";
 
-const SCREENS = ["home", "chart", "news", "prediction", "indicators", "flow", "setups", "paper", "risk", "trades", "research", "records", "connections", "settings", "gallery"];
+const SCREENS = ["home", "chart", "news", "prediction", "indicators", "flow", "setups", "paper", "risk", "challenge", "ask", "reports", "trades", "research", "records", "connections", "health", "settings", "gallery"];
 
 async function open(page: Page, hash: string, extra: object = {}) {
   const problems: string[] = [];
@@ -22,7 +22,7 @@ for (const theme of ["dark", "light"]) {
     test(`${s} in ${theme} works, fits and is accessible`, async ({ page }) => {
       const problems = await open(page, s, { theme });
       await page.waitForTimeout(1500);
-      await fits(page, [1440, 1024, 700, 390]);
+      await fits(page, [1920, 1366, 768, 360]);
       const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
       expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(" | ")}`)).toEqual([]);
       expect(problems).toEqual([]);
@@ -143,7 +143,7 @@ test("choices: the idea, gold costs and a fresh start are saved", async ({ page 
 
 test("the colour choice is kept and the long check follows the chosen idea", async ({ page }) => {
   await open(page, "settings");
-  await page.getByRole("button", { name: "Look" }).click();
+  await page.getByRole("button", { name: "Style", exact: true }).click();
   await page.getByRole("button", { name: "Teal" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-accent", "teal");
   await page.reload();
@@ -168,6 +168,20 @@ test("replay hides the future and always says so", async ({ page }) => {
   await expect(page.getByText("still forming")).toHaveCount(0);
   await page.getByRole("button", { name: "Leave replay" }).click();
   await expect(page.getByText("REPLAY: historical view.")).toHaveCount(0);
+});
+
+test("replay says what each idea saw then, also where an idea does not trade these candles", async ({ page }) => {
+  const problems = await open(page, "chart", { timeframe: "15m" });
+  await page.getByRole("button", { name: "Replay", exact: true }).click();
+  const then = page.getByRole("region", { name: "What the app said then" });
+  await expect(then.getByText("This idea trades candles of 1 hour, 2 hours, 3 hours, 4 hours.")).toBeVisible();
+  await page.getByRole("button", { name: "Leave replay" }).click();
+  await page.getByRole("button", { name: "Sweep and return" }).click();
+  await page.getByRole("button", { name: "Replay", exact: true }).click();
+  await expect(then.getByText("Worked out again from candles that had closed by then.", { exact: false })).toBeVisible();
+  const text = await then.getByText(/Waiting|trend|break/i).first().textContent();
+  expect(text!.length).toBeGreaterThan(10);
+  expect(problems).toEqual([]);
 });
 
 test("keyboard: search, go to a screen, open and close evidence", async ({ page }) => {

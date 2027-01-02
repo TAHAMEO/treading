@@ -1,5 +1,5 @@
 import { RotateCcw } from "lucide-react";
-import { Chip, Empty, Panel, Result, Setting, Skeleton, Switch } from "../design/components";
+import { Chip, Empty, Panel, Result, Setting, Skeleton, Switch, Wide } from "../design/components";
 import { useCommand, useModels } from "../lib/api";
 import { atShort, price, r, share } from "../lib/format";
 import type { Models } from "../lib/types";
@@ -45,7 +45,7 @@ function Forward({ m }: { m: Models }) {
     <Panel title="One extra rule, tested forward" help="forward">
       <div className="stack">
         <p className="small">Smart breakout earned less while the market ran sideways. The extra rule stays out then. It is written down beside the idea from now on.</p>
-        <div className="table-wrap"><table className="slim"><thead><tr><th /><th className="right">Trades</th><th className="right">Won</th><th className="right">Average</th><th className="right">Profit factor</th></tr></thead><tbody>{row("As it is", i.champion)}{row("Without sideways markets", i.challenger)}</tbody></table></div>
+        <Wide><table className="slim"><thead><tr><th /><th className="right">Trades</th><th className="right">Won</th><th className="right">Average</th><th className="right">Profit factor</th></tr></thead><tbody>{row("As it is", i.champion)}{row("Without sideways markets", i.challenger)}</tbody></table></Wide>
         <Proof parts={[["Days", i.days, i.need_days], ["Trades", i.challenger.trades, i.need_trades]]} />
         <Setting title="Use the extra rule" control={<Switch on={m.skip_range} disabled={busy || (!i.ready && !m.skip_range)} label="Use the extra rule" onChange={(skip_range) => void send("UPDATE_SETTINGS", { changes: { skip_range } })} />}>{i.ready ? "It has proven itself. The choice is yours." : "Opens when it has proven itself."}</Setting>
       </div>
@@ -59,7 +59,7 @@ function CostCases({ m }: { m: Models }) {
   const most = Math.max(...rows.flatMap(([, x]) => Object.values(x).map((c) => Math.abs(c.mean_r))));
   return (
     <Panel title="If costs were higher" help="costcase" flush>
-      <div className="table-wrap"><table className="slim pad"><thead><tr><th>Idea</th>{CASES.map(([k, name]) => <th key={k} className="right">{name}</th>)}<th className="right">Won, double costs</th></tr></thead><tbody>{rows.map(([id, x]) => <tr key={id}><td>{IDEA_NAMES[id] ?? id}</td>{CASES.map(([k]) => <td key={k} className="right" style={{ minWidth: 92 }}><Result value={x[k].mean_r} text={r(x[k].mean_r)} /><span className="mini" aria-hidden="true"><i className={x[k].mean_r < 0 ? "neg" : ""} style={{ width: `${(Math.abs(x[k].mean_r) / most) * 100}%` }} /></span></td>)}<td className="right num">{share(x["2"].win_rate)}</td></tr>)}</tbody></table></div>
+      <Wide><table className="slim pad"><thead><tr><th>Idea</th>{CASES.map(([k, name]) => <th key={k} className="right">{name}</th>)}<th className="right">Won, double costs</th></tr></thead><tbody>{rows.map(([id, x]) => <tr key={id}><td>{IDEA_NAMES[id] ?? id}</td>{CASES.map(([k]) => <td key={k} className="right" style={{ minWidth: 92 }}><Result value={x[k].mean_r} text={r(x[k].mean_r)} /><span className="mini" aria-hidden="true"><i className={x[k].mean_r < 0 ? "neg" : ""} style={{ width: `${(Math.abs(x[k].mean_r) / most) * 100}%` }} /></span></td>)}<td className="right num">{share(x["2"].win_rate)}</td></tr>)}</tbody></table></Wide>
       <p className="small muted board-note">Average result per trade for 1 at risk. At double costs none of the three good ideas is proven any more: the likely range of each then touches zero.</p>
     </Panel>
   );
@@ -68,7 +68,7 @@ function CostCases({ m }: { m: Models }) {
 function Refused({ m }: { m: Models }) {
   return (
     <Panel title="What the refused signals would have done" help="skipped" flush>
-      {m.skipped.length === 0 ? <Empty>No signal has been refused yet.</Empty> : <div className="table-wrap"><table className="slim pad"><thead><tr><th>Reason</th><th className="right">Refused</th><th className="right">Finished</th><th className="right">Won</th><th className="right">Average</th></tr></thead><tbody>{m.skipped.map((x) => <tr key={x.blocker}><td>{x.text}</td><td className="right num">{x.seen}</td><td className="right num">{x.done}</td><td className="right num">{share(x.win_rate)}</td><td className="right">{x.mean_r === null ? "–" : <Result value={x.mean_r} text={r(x.mean_r)} />}</td></tr>)}</tbody></table></div>}
+      {m.skipped.length === 0 ? <Empty>No signal has been refused yet.</Empty> : <Wide><table className="slim pad"><thead><tr><th>Reason</th><th className="right">Refused</th><th className="right">Finished</th><th className="right">Won</th><th className="right">Average</th></tr></thead><tbody>{m.skipped.map((x) => <tr key={x.blocker}><td>{x.text}</td><td className="right num">{x.seen}</td><td className="right num">{x.done}</td><td className="right num">{share(x.win_rate)}</td><td className="right">{x.mean_r === null ? "–" : <Result value={x.mean_r} text={r(x.mean_r)} />}</td></tr>)}</tbody></table></Wide>}
     </Panel>
   );
 }

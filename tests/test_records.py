@@ -464,6 +464,37 @@ def test_the_challenge_has_its_own_money_trades_and_risk(w, monkeypatch):  # noq
     assert not w.do("UPDATE_SETTINGS", changes={"challenge_risk_pct": "2.1"})["ok"], "never more, whatever the goal"
 
 
+@pytest.mark.parametrize("risk", ["0.5", "1", "2"])
+def test_the_challenge_has_room_for_one_trade_at_its_own_risk(w, monkeypatch, risk):  # noqa: F811
+    """At 2% every trade was once refused without a word, because linked markets may only risk 1% together."""
+    monkeypatch.setattr(w.e, "system_errors", lambda _: ())
+    w.do("BEGIN_CHALLENGE")
+    assert w.do("UPDATE_SETTINGS", changes={"challenge_risk_pct": risk, "max_group_risk_pct": "1", "max_open_risk_pct": "1"})[
+        "ok"
+    ]
+    own, shared = w.e.limits_for(LedgerName.CHALLENGE), w.e.limits_for(LedgerName.PAPER)
+    assert own.risk_per_trade_pct == D(risk) and own.max_group_risk_pct == own.max_open_risk_pct == max(D(1), D(risk))
+    assert shared is w.e.settings and shared.max_group_risk_pct == 1, "the other accounts keep their limits"
+    alike = {"risk_per_trade_pct", "max_group_risk_pct", "max_open_risk_pct"}
+    assert own.model_dump(exclude=alike) == shared.model_dump(exclude=alike)
+    verdict = w.e.judge(crypto_signal(w), w.now, LedgerName.CHALLENGE)
+    assert {"GROUP_RISK", "OPEN_RISK"} & {x.code for x in verdict.checks if x.passed}
+    assert not {x.code for x in verdict.checks if not x.passed} & {"GROUP_RISK", "OPEN_RISK", "SIZE"}
+    assert verdict.size.ok and verdict.size.loss_at_stop <= 20 * D(risk) / 100
+
+
+def test_a_signal_the_challenge_leaves_out_says_why(w, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(w.e, "system_errors", lambda _: ())
+    monkeypatch.setattr(w.e, "_sideways", lambda _: False)
+    w.do("BEGIN_CHALLENGE")
+    setup = crypto_signal(w)
+    assert w.e.challenge_refusal is None
+    w.e._auto_trade(w.now, for_challenge=True)
+    first = w.e.judge(setup, w.now, LedgerName.CHALLENGE).primary
+    assert first is not None and w.e.broker.open_trades() == []
+    assert w.e.challenge_refusal == {"ts": w.now, "what": "Bitcoin perpetual (OKX), 4h", "text": first.message}
+
+
 def test_reaching_the_goal_or_running_empty_ends_it(w):  # noqa: F811
     for result, ending in (("85", "REACHED"), ("-19", "EMPTY")):
         assert w.do("BEGIN_CHALLENGE")["ok"]

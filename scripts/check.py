@@ -29,6 +29,10 @@ COVERAGE = {
     "data/binance.py": 92,
     "news/feeds.py": 90, "news/tone.py": 95, "engine/desk.py": 90, "strategy/high_win.py": 95, "features/newer.py": 95,
     "features/trees.py": 95, "api/desk_views.py": 90,
+    "engine/forecasts.py": 95, "engine/shadow.py": 92, "engine/registry.py": 95, "engine/challenge.py": 95,
+    "engine/backup.py": 92, "engine/keeper.py": 92, "engine/duties.py": 90, "engine/today.py": 92, "engine/assistant.py": 92,
+    "engine/store.py": 92, "api/record_views.py": 92, "api/reports.py": 95, "core/pdf.py": 95, "data/local_ai.py": 90,
+    "research/percent.py": 95, "research/three_way.py": 92,
 }  # fmt: skip
 
 

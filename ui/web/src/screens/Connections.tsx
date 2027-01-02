@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, KeyRound } from "lucide-react";
 import { type SubmitEvent, useState } from "react";
-import { CheckRow, Chip, Field, Note, Panel, Result, Skeleton, Stat } from "../design/components";
+import { CheckRow, Chip, Field, Note, Panel, Result, Skeleton, Stat, Wide } from "../design/components";
 import { post, useCommand, useConnections } from "../lib/api";
 import { amount, atShort, money, price, quantity } from "../lib/format";
 import { useUi } from "../lib/store";
@@ -10,7 +10,7 @@ import { SideWord } from "./Setups";
 
 function Positions({ rows }: { rows: (RealPosition & { more?: string })[] }) {
   if (!rows.length) return <p className="small muted">No open positions.</p>;
-  return <div className="table-wrap"><table className="slim"><thead><tr><th>Open position</th><th className="right">Size</th><th className="right">Entry</th><th className="right">Now</th><th className="right">Result</th></tr></thead><tbody>{rows.map((p, i) => <tr key={i}><td><SideWord side={p.side} /> {p.symbol}{p.more && <div className="tiny faint">{p.more}</div>}</td><td className="right num">{quantity(String(p.size))}</td><td className="right num">{price(p.entry, 2)}</td><td className="right num">{price(p.price, 2)}</td><td className="right"><Result value={p.result} /></td></tr>)}</tbody></table></div>;
+  return <Wide><table className="slim"><thead><tr><th>Open position</th><th className="right">Size</th><th className="right">Entry</th><th className="right">Now</th><th className="right">Result</th></tr></thead><tbody>{rows.map((p, i) => <tr key={i}><td><SideWord side={p.side} /> {p.symbol}{p.more && <div className="tiny faint">{p.more}</div>}</td><td className="right num">{quantity(String(p.size))}</td><td className="right num">{price(p.entry, 2)}</td><td className="right num">{price(p.price, 2)}</td><td className="right"><Result value={p.result} /></td></tr>)}</tbody></table></Wide>;
 }
 
 interface ClaudeInfo { found: boolean; connected: boolean; snippet: string; claude_code: string }
@@ -93,7 +93,7 @@ function Binance({ c }: { c: Connections }) {
   return (
     <Panel title="Binance" help="binance" actions={b.account ? <Chip tone="ok">Account connected</Chip> : b.prices_ts ? <Chip tone="info">Prices only</Chip> : <Chip>Not connected</Chip>}>
       <div className="stack">
-        {b.prices.length > 0 ? <div className="table-wrap"><table className="slim"><thead><tr><th>Market</th><th className="right">Here</th><th className="right">Binance</th><th className="right">Difference</th></tr></thead><tbody>{b.prices.map((x) => <tr key={x.symbol}><td>{x.name}{!x.same && <div className="tiny faint">PAXG, a coin backed by gold</div>}</td><td className="right num">{price(x.ours, x.decimals)}</td><td className="right num">{price((x.bid + x.ask) / 2, x.decimals)}</td><td className="right num">{x.gap_pct === null ? "–" : `${price(x.gap_pct, 3)}%`}</td></tr>)}</tbody></table></div> : <p className="small muted">{c.online ? b.prices_error || "Reading prices." : "The app runs offline."}</p>}
+        {b.prices.length > 0 ? <Wide><table className="slim"><thead><tr><th>Market</th><th className="right">Here</th><th className="right">Binance</th><th className="right">Difference</th></tr></thead><tbody>{b.prices.map((x) => <tr key={x.symbol}><td>{x.name}{!x.same && <div className="tiny faint">PAXG, a coin backed by gold</div>}</td><td className="right num">{price(x.ours, x.decimals)}</td><td className="right num">{price((x.bid + x.ask) / 2, x.decimals)}</td><td className="right num">{x.gap_pct === null ? "–" : `${price(x.gap_pct, 3)}%`}</td></tr>)}</tbody></table></Wide> : <p className="small muted">{c.online ? b.prices_error || "Reading prices." : "The app runs offline."}</p>}
         {b.prices.some((x) => x.same && Math.abs(x.gap_pct ?? 0) > 0.5) && <Note tone="warn">A price here is more than 0.5% away from Binance. One of the two may be late.</Note>}
         {b.prices.length > 0 && b.prices_error && <Note tone="warn">{b.prices_error} The prices above are from {atShort(b.prices_ts)}.</Note>}
         {b.account_error && <Note tone="bad">{b.account_error}</Note>}

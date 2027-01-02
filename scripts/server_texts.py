@@ -26,11 +26,7 @@ def _quiet(tree: ast.Module) -> set[int]:
             out.add(id(n.value))
         if isinstance(n, ast.Assert):
             out |= {id(x) for x in ast.walk(n)}
-        if (
-            isinstance(n, ast.Call)
-            and isinstance(n.func, ast.Attribute)
-            and n.func.attr in FOR_LOGS
-        ):
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in FOR_LOGS:
             out |= {id(x) for x in ast.walk(n)}
     return out
 

@@ -5,6 +5,14 @@
     "uv"
   ],
   "rules": {
-    "types": "off"
-  }
+    "types": "off",
+    "subpaths": "off"
+  },
+  "entry": [
+    "src/words/jsx-runtime.ts",
+    "src/words/jsx-dev-runtime.ts"
+  ],
+  "ignoreUnresolved": [
+    "#words"
+  ]
 }

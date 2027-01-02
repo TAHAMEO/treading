@@ -203,3 +203,17 @@ export function ToastCard({ kind, text, onClose }: { kind: string; text: string;
     </motion.div>
   );
 }
+
+/** A table that may be wider than the screen. Only then can the keyboard reach it, to scroll sideways. */
+export function Wide({ children }: { children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const el = box.current!;
+    const watch = new ResizeObserver(() => setWide(el.scrollWidth > el.clientWidth));
+    watch.observe(el);
+    if (el.firstElementChild) watch.observe(el.firstElementChild);
+    return () => watch.disconnect();
+  }, []);
+  return <div ref={box} className="table-wrap" tabIndex={wide ? 0 : undefined}>{children}</div>;
+}

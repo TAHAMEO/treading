@@ -1,5 +1,5 @@
 import { ShieldCheck } from "lucide-react";
-import { Chip, Empty, Panel, Result, Segmented, Skeleton, Stat } from "../design/components";
+import { Chip, Empty, Panel, Result, Segmented, Skeleton, Stat, Wide } from "../design/components";
 import { useRisk } from "../lib/api";
 import { money, price, r, share } from "../lib/format";
 import { useUi } from "../lib/store";
@@ -31,7 +31,7 @@ function AtStake({ d }: { d: Risk }) {
     <Panel title="What is at stake now" help="badday">
       <div className="stack">
         <dl className="stats"><Stat label="If every stop is hit, USD"><span className="num">{money(-d.stake || 0)}</span></Stat><Stat label="Of the account"><span className="num">{share(d.stake_share, 2)}</span></Stat><Stat label="Size of all trades, USD"><span className="num">{money(d.worth)}</span></Stat><Stat label="Times the account"><span className="num">{d.leverage === null ? "–" : `${price(d.leverage, 2)}x`}</span></Stat><Stat label="A bad day (1 in 20), USD"><span className="num">{d.bad_day === null ? (d.positions.length ? "–" : "0.00") : money(-d.bad_day || 0)}</span></Stat></dl>
-        {d.positions.length === 0 ? <p className="small muted">No open trades, so nothing is at risk.</p> : <div className="table-wrap"><table className="slim"><thead><tr><th>Open trade</th><th className="right">Size, USD</th><th className="right">At the stop</th><th className="right">Of the account</th></tr></thead><tbody>{d.positions.map((p, i) => <tr key={i}><td><SideWord side={p.side} /> {p.name}</td><td className="right num">{money(p.worth)}</td><td className="right num">{money(-p.at_stop || 0)}</td><td className="right num">{share(p.share, 2)}</td></tr>)}</tbody></table></div>}
+        {d.positions.length === 0 ? <p className="small muted">No open trades, so nothing is at risk.</p> : <Wide><table className="slim"><thead><tr><th>Open trade</th><th className="right">Size, USD</th><th className="right">At the stop</th><th className="right">Of the account</th></tr></thead><tbody>{d.positions.map((p, i) => <tr key={i}><td><SideWord side={p.side} /> {p.name}</td><td className="right num">{money(p.worth)}</td><td className="right num">{money(-p.at_stop || 0)}</td><td className="right num">{share(p.share, 2)}</td></tr>)}</tbody></table></Wide>}
       </div>
     </Panel>
   );
@@ -40,7 +40,7 @@ function AtStake({ d }: { d: Risk }) {
 function Jumps({ d }: { d: Risk }) {
   return (
     <Panel title="If price jumps over your stops" help="gaps">
-      {d.positions.length === 0 ? <p className="small muted">With open trades, this shows what a sudden jump of 1% to 10% would cost. Stops cannot help then, so keep the size small before weekends and big news.</p> : <div className="table-wrap"><table className="slim"><thead><tr><th>Jump against all trades</th><th className="right">Loss, USD</th><th className="right">Of the account</th></tr></thead><tbody>{d.gaps.map((g) => <tr key={g.move_pct}><td className="num">{g.move_pct}%</td><td className="right num">{money(-g.loss)}</td><td className="right num">{share(g.share, 1)}</td></tr>)}</tbody></table></div>}
+      {d.positions.length === 0 ? <p className="small muted">With open trades, this shows what a sudden jump of 1% to 10% would cost. Stops cannot help then, so keep the size small before weekends and big news.</p> : <Wide><table className="slim"><thead><tr><th>Jump against all trades</th><th className="right">Loss, USD</th><th className="right">Of the account</th></tr></thead><tbody>{d.gaps.map((g) => <tr key={g.move_pct}><td className="num">{g.move_pct}%</td><td className="right num">{money(-g.loss)}</td><td className="right num">{share(g.share, 1)}</td></tr>)}</tbody></table></Wide>}
     </Panel>
   );
 }
@@ -58,10 +58,10 @@ function Needs({ d }: { d: Risk }) {
   const rows = Object.entries(d.ideas).sort((a, b) => b[1].mean_r - a[1].mean_r);
   return (
     <Panel title="Win rate is not enough: what each idea needs" help="needs" flush>
-      <div className="table-wrap"><table>
+      <Wide><table>
         <thead><tr><th>Idea</th><th style={{ minWidth: 170 }}>Won, and what it needs</th><th className="right">Won</th><th className="right">Needs</th><th className="right">Per trade</th><th className="right">5 losses in a row</th><th className="right">7 in a row</th></tr></thead>
         <tbody>{rows.map(([id, n]) => <tr key={id}><td>{IDEA_NAMES[id] ?? id}</td><td><div className="score" aria-hidden="true"><i className={n.win_rate > n.needed ? "" : "low"} style={{ width: share(n.win_rate, 1) }} /><u style={{ left: share(n.needed, 1) }} /></div></td><td className="right num">{share(n.win_rate)}</td><td className="right num">{share(n.needed)}</td><td className="right"><Result value={n.mean_r} text={r(n.mean_r)} /></td>{[5, 7].map((k) => <td key={k} className="right num">{share(n.runs.find((x) => x.length === k)?.chance)}</td>)}</tr>)}</tbody>
-      </table></div>
+      </table></Wide>
       <p className="small muted board-note">From the long check, after costs. The last columns: the chance of such a losing run at least once in 100 trades. A run like that is normal and is no reason to double the size. At {d.risk_per_trade_pct}% risk per trade, 7 losses in a row cost about {price(Number(d.risk_per_trade_pct) * 7, 1)}% of the account.</p>
     </Panel>
   );

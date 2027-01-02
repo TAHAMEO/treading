@@ -1,7 +1,7 @@
 import { Download } from "lucide-react";
 import { useMemo, useState } from "react";
 import { LineChart } from "../charts/line";
-import { Empty, Field, Panel, Result, Segmented, Skeleton, Stat } from "../design/components";
+import { Empty, Field, Panel, Result, Segmented, Skeleton, Stat, Wide } from "../design/components";
 import { useReport } from "../lib/api";
 import { atShort, DASH, money, price, r } from "../lib/format";
 import type { Report } from "../lib/types";
@@ -18,7 +18,7 @@ const PARTS: [keyof Pick<Report, "ideas" | "markets" | "sessions" | "reasons">, 
 const ENDED: Record<string, string> = { STOP: "Stop", TARGET: "Target", TIME: "Time ran out", MANUAL: "You closed it", TRAIL: "Moving stop" };
 
 function Parts({ d, k }: { d: Report; k: (typeof PARTS)[number][0] }) {
-  return <div className="table-wrap"><table className="slim pad"><thead><tr><th /><th className="right">Trades</th><th className="right">Won</th><th className="right">Average</th><th className="right">Result, USD</th></tr></thead><tbody>{d[k].map((x) => <tr key={x.name}><td>{ENDED[x.name] ?? x.name}{x.few && <span className="tiny faint"> few</span>}</td><td className="right num">{x.trades}</td><td className="right num">{pct(x.win_rate, 0)}</td><td className="right">{x.expectancy === null ? DASH : <Result value={x.expectancy} text={r(x.expectancy)} />}</td><td className="right"><Result value={x.net} /></td></tr>)}</tbody></table></div>;
+  return <Wide><table className="slim pad"><thead><tr><th /><th className="right">Trades</th><th className="right">Won</th><th className="right">Average</th><th className="right">Result, USD</th></tr></thead><tbody>{d[k].map((x) => <tr key={x.name}><td>{ENDED[x.name] ?? x.name}{x.few && <span className="tiny faint"> few</span>}</td><td className="right num">{x.trades}</td><td className="right num">{pct(x.win_rate, 0)}</td><td className="right">{x.expectancy === null ? DASH : <Result value={x.expectancy} text={r(x.expectancy)} />}</td><td className="right"><Result value={x.net} /></td></tr>)}</tbody></table></Wide>;
 }
 
 function Body({ d }: { d: Report }) {
@@ -45,7 +45,7 @@ function Body({ d }: { d: Report }) {
         </div>
       </div>
       {w.trades > 0 && <div className="cols two">{PARTS.filter(([k]) => d[k].length > 0).map(([k, name]) => <Panel key={k} title={name} flush><Parts d={d} k={k} /></Panel>)}</div>}
-      {d.forecasts.length > 0 && <Panel title="Forecasts in this time" help="record" flush><div className="table-wrap"><table className="slim pad"><thead><tr><th>Forecast</th><th className="right">Finished</th><th className="right">Apart in time</th><th className="right">Right</th><th className="right">Usual answer</th><th className="right">Inside the 80% range</th><th className="right">Waiting</th></tr></thead><tbody>{d.forecasts.map((x) => { const say = (v: number | undefined) => (x.enough && v !== undefined ? pct(v * 100, 0) : x.done ? "Too few" : DASH); return <tr key={`${x.name}${String(x.hours)}`}><td>{x.name}, {x.hours}h</td><td className="right num">{x.done}</td><td className="right num">{x.separate}</td><td className="right num">{say(x.right)}</td><td className="right num">{say(x.usual_right)}</td><td className="right num">{say(x.inside)}</td><td className="right num">{x.WAITING}</td></tr>; })}</tbody></table></div></Panel>}
+      {d.forecasts.length > 0 && <Panel title="Forecasts in this time" help="record" flush><Wide><table className="slim pad"><thead><tr><th>Forecast</th><th className="right">Finished</th><th className="right">Apart in time</th><th className="right">Right</th><th className="right">Usual answer</th><th className="right">Inside the 80% range</th><th className="right">Waiting</th></tr></thead><tbody>{d.forecasts.map((x) => { const say = (v: number | undefined) => (x.enough && v !== undefined ? pct(v * 100, 0) : x.done ? "Too few" : DASH); return <tr key={`${x.name}${String(x.hours)}`}><td>{x.name}, {x.hours}h</td><td className="right num">{x.done}</td><td className="right num">{x.separate}</td><td className="right num">{say(x.right)}</td><td className="right num">{say(x.usual_right)}</td><td className="right num">{say(x.inside)}</td><td className="right num">{x.WAITING}</td></tr>; })}</tbody></table></Wide></Panel>}
       <p className="tiny faint">{d.costs_note} Times are {d.zone}. Report {d.run}.</p>
     </>
   );

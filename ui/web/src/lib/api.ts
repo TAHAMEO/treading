@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
-import type { AppHealth, Challenge, ChartData, Connections, Diagnostics, Evidence, Expect, Flow, ForecastRecord, Frames, HeatRow, IndicatorLines, Indicators, LargeTraders, Live, Models, News, Overview, OwnTrades, Paper, Plan, PlanFit, Prediction, Records, Report, Research, Risk, Setups, Study, Timeframe, Today, TradeRow } from "./types";
+import type { AppHealth, Challenge, ChartData, Connections, Diagnostics, Evidence, Expect, Flow, ForecastRecord, Frames, HeatRow, IndicatorLines, Indicators, LargeTraders, Live, Models, News, Overview, OwnTrades, Paper, Plan, Prediction, Records, Report, Research, Risk, Setups, Study, Timeframe, Today, TradeRow } from "./types";
 import { useUi } from "./store";
 
 export async function get<T>(path: string): Promise<T> {
@@ -32,7 +32,7 @@ export const useChallenge = () => useApi<Challenge>("challenge", 2000);
 export const useHealth = () => useApi<AppHealth>("health", 5000);
 /** A report is made when it is asked for, and made again every minute while it is open. */
 export const useReport = (ledger: string, kind: string, range: string, on: boolean) => useQuery({ queryKey: ["report", ledger, kind, range], queryFn: () => get<Report>(`report/${ledger}/${kind}${range}`), refetchInterval: 60_000, enabled: on });
-export const useReplay = (s: string, t: Timeframe, until: number | null) => useQuery({ queryKey: ["replay", s, t, until], queryFn: () => get<ChartData & { ideas: PlanFit[] }>(`replay/${s}/${t}?until=${String(until)}`), enabled: until !== null, staleTime: Infinity, gcTime: 30_000, placeholderData: (old) => old });
+export const useReplay = (s: string, t: Timeframe, until: number | null) => useQuery({ queryKey: ["replay", s, t, until], queryFn: () => get<ChartData & { ideas: Plan["ideas"] }>(`replay/${s}/${t}?until=${String(until)}`), enabled: until !== null, staleTime: Infinity, gcTime: 30_000, placeholderData: (old) => old });
 export const useDiagnostics = () => useApi<Diagnostics>("diagnostics", 2000);
 
 /** Charts are never shown for the wrong market while a new one loads. */

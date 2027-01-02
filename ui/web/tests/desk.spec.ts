@@ -20,7 +20,7 @@ async function open(page: Page, hash: string, answers: Record<string, object> = 
 }
 
 async function readable(page: Page) {
-  await fits(page, [1440, 700, 390]);
+  await fits(page, [1920, 1366, 768, 360]);
   const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
   expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(" | ")}`)).toEqual([]);
 }
@@ -87,9 +87,10 @@ test("prediction: a range with its record, a direction only where it was earned"
   const problems = await open(page, "prediction", { "prediction/DEMO-GOLD": { symbol: "DEMO-GOLD", decimals: 1, note: "", found, big_news: [{ ts: NOW, name: "Jobs Report" }], headlines: tone } });
   const hour = page.getByRole("region", { name: "Next hour" });
   await expect(hour.getByRole("img", { name: "Should end between 97.0 and 103.5 in 8 of 10 cases. Price is 100.0." })).toBeVisible();
-  await expect(hour.getByText(/Leans a little/)).toContainText("up, 53% against 47%");
+  await expect(hour.getByText(/Leans a little/)).toBeVisible();
+  await expect(hour.getByText(/against 47%/)).toContainText("up, 53% against 47%");
   await expect(hour.getByText("54.1%")).toBeVisible();
-  await expect(page.getByRole("region", { name: "Next 4 hours" }).getByText(/^Leans/)).toContainText("down, 60% against 40%");
+  await expect(page.getByRole("region", { name: "Next 4 hours" }).getByText(/against 40%/)).toContainText("down, 60% against 40%");
   const day = page.getByRole("region", { name: "Next 24 hours" });
   await expect(day.getByText(/No direction/)).toBeVisible();
   await expect(day.getByRole("cell", { name: "Direction", exact: true })).toHaveCount(0);
@@ -176,14 +177,23 @@ test("connections: a password or key never stays on the screen", async ({ page }
   expect(message!.y, "a message never lies over the buttons at the top").toBeGreaterThan(header!.y + header!.height + 200);
 });
 
-test("home answers four questions and leads to each screen", async ({ page }) => {
+test("home answers three questions and leads to each screen", async ({ page }) => {
   await open(page, "home");
   const today = page.getByRole("region", { name: "Today in one look" });
-  for (const [question, title] of [["Is there something to do?", "Setups"], ["Is big news near?", "News"], ["Where may price go?", "Prediction"], ["How much may I still lose?", "Risk"]] as const) {
+  for (const [question, title] of [["Is big news near?", "News"], ["Where may price go?", "Prediction"], ["How much may I still lose?", "Risk"]] as const) {
     await today.getByRole("button", { name: new RegExp(question.replace("?", "\\?")) }).click();
     await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
     await page.getByRole("button", { name: "Home", exact: true }).click();
   }
+});
+
+test("home says wait or look first, with reasons and what must happen next", async ({ page }) => {
+  await open(page, "home");
+  const now = page.getByRole("region", { name: "Right now" });
+  await expect(now.getByText("WAIT", { exact: true })).toBeVisible();
+  await expect(now.getByRole("heading", { name: "What has to happen first" }).or(now.getByText(/has to/)).first()).toBeVisible();
+  await now.getByRole("button", { name: "Ask about this" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Ask" })).toBeVisible();
 });
 
 test("research shows the price of a high win rate", async ({ page }) => {

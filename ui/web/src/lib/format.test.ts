@@ -1,6 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { ago, amount, atClock, atDay, atMinute, atShort, atUtcDay, DASH, money, percent, price, quantity, r, share, signed } from "./format";
+import { ago, amount, atClock, atDay, atLongDay, atMinute, atShort, atUtcDay, DASH, money, percent, price, quantity, r, setZone, share, signed } from "./format";
 
 describe("numbers", () => {
   it("shows unknown as a dash, never as zero", () => {
@@ -43,8 +43,11 @@ describe("numbers", () => {
     expect([price("3607.85", 1), price(0, 2), quantity("10.50"), quantity("1500")]).toEqual(["3,607.9", "0.00", "10.5", "1500"]);
   });
   it("writes times, and an unknown time as a dash", () => {
-    const at = new Date(2026, 6, 4, 9, 5, 7).getTime();
-    expect([atClock(at), atMinute(at), atShort(at), atDay(at)]).toEqual(["09:05:07", "09:05", "4 Jul, 09:05", "4 Jul 2026"]);
+    const at = Date.UTC(2026, 6, 4, 21, 5, 7);
+    expect([atClock(at), atMinute(at), atShort(at), atDay(at), atLongDay(at)]).toEqual(["02:05:07", "02:05", "5 Jul, 02:05", "5 Jul 2026", "Sunday 5 July"]);
+    setZone("UTC");
+    expect([atClock(at), atMinute(at), atShort(at), atDay(at), atLongDay(at)]).toEqual(["21:05:07", "21:05", "4 Jul, 21:05", "4 Jul 2026", "Saturday 4 July"]);
+    setZone("PKT");
     expect(atUtcDay(Date.UTC(2026, 6, 4, 23, 59))).toBe("4 Jul 2026");
     for (const f of [atClock, atShort, atDay, atUtcDay]) expect([f(null), f(undefined)]).toEqual([DASH, DASH]);
   });

@@ -7,6 +7,7 @@ import re
 import zlib
 from datetime import UTC, datetime
 from decimal import Decimal as D
+from urllib.parse import quote
 
 import httpx
 import pytest
@@ -19,14 +20,14 @@ from marketmind.core.instruments import INSTRUMENTS
 from marketmind.core.pdf import Pdf, measure
 from marketmind.core.types import TIMEFRAMES, Setup, Side
 from marketmind.data import local_ai
-from marketmind.engine import assistant, backup, today
+from marketmind.engine import assistant, backup, forecasts, registry, today
 from marketmind.engine.app import Engine
 from marketmind.ledger.ledger import Kind, LedgerName
 from marketmind.research import percent
-from marketmind.risk.gate import CHECKS
+from marketmind.risk.gate import CHECKS, SIZE_TEXT
 from marketmind.risk.sizing import size_position
 from tests.test_engine import NOW, w  # noqa: F401
-from tests.test_records import DAY, H4, HOUR, crypto_signal, fill
+from tests.test_records import DAY, H4, HOUR, crypto_signal, fill, line
 
 HEADERS = {"X-MarketMind": "1"}
 
@@ -153,6 +154,75 @@ def test_a_report_adds_up_and_says_how_little_it_knows(w):  # noqa: F811
     assert "40.0% (2 of 5)" in page and "<script" not in page and "http" not in page and "Khulasa" in page
 
 
+def test_later_deposits_do_not_make_an_old_loss_look_deeper(w):  # noqa: F811
+    """A tenth is lost, the account is doubled, a tenth is lost again: 1,000 becomes 810, a fall of 19%."""
+    post = w.e.ledger.post
+    for i, (kind, amount) in enumerate(
+        ((Kind.DEPOSIT, 1000), (Kind.TRADE_PNL, -100), (Kind.DEPOSIT, 900), (Kind.TRADE_PNL, -180), (Kind.WITHDRAWAL, -620))
+    ):
+        post(LedgerName.PAPER, kind, D(amount), w.now - HOUR + i)
+    a = reports.build(w.e, "PAPER", "all")["account"]
+    assert [v for _, v in a["curve"]] == [1000, 900, 900, 810, 810]
+    assert a["fall"] == pytest.approx(19) and a["growth"] == pytest.approx(-19)
+    assert (a["end"], a["flows"]) == (1000, 1280)
+
+
+def finished(w, n, hours=1, right=0.5, inside=0.8):  # noqa: F811
+    """Forecasts whose time is over, one after the other, with a known share right and inside."""
+    db, model = w.e.db, registry.one(w.e.db, registry.CHAMPION)
+    for i in range(n):
+        made = w.now - w.now % HOUR - (n - i) * hours * HOUR
+        forecasts.issue(db, model, "BTC-PERP", [line(made, hours)], made)
+        good, near = i < n * right, i % 10 < inside * 10
+        end = (101.0 if near else 103.0) if good else (99.0 if near else 97.0)
+        forecasts.mark(db, "BTC-PERP", {made + hours * HOUR: end}, made + hours * HOUR + 1)
+
+
+async def test_finished_forecasts_reach_the_record_the_report_and_the_assistant(w):  # noqa: F811
+    w.advance(60_000)
+    finished(w, 60)
+    made = w.now - w.now % HOUR
+    forecasts.decline(
+        w.e.db, registry.one(w.e.db, registry.CHAMPION), "BTC-PERP", made, [1], "Not enough candles yet.", w.now
+    )
+    record = await record_views.record(w.e, "BTC-PERP")
+    hour = record["horizons"][0]
+    assert hour["champion"]["done"] == 60 and hour["champion"]["DECLINED"] == 1 and hour["champion"]["right"] == 0.5
+    assert hour["champion"]["inside"] == pytest.approx(0.8) and hour["newest"] is None
+    newest, before = hour["latest"][:2]
+    assert (newest["state"], newest["came"], newest["inside"]) == ("DECLINED", None, None)
+    assert (before["came"], before["inside"], before["end"]) == ("DOWN", False, 97.0)
+    r = await reports.made(w.e, "PAPER", "all")
+    [x] = r["forecasts"]
+    assert (x["name"], x["hours"], x["done"], x["right"], x["DECLINED"]) == ("Bitcoin perpetual (OKX)", 1, 60, 0.5, 1)
+    assert "<h2>Forecasts</h2>" in reports.as_html(r) and "60 (60 apart)" in reports.as_html(r)
+    assert reports.as_pdf(r).startswith(b"%PDF") and not any("Too few finished" in m for m in r["missing"])
+    asked = await record_views.ask(w.e, "What is the record of the forecasts?")
+    assert any("50%" in x and "60" in x for x in asked["lines"]), asked["lines"]
+
+
+async def test_health_says_what_runs_where_and_when(w, monkeypatch):  # noqa: F811
+    async def none():
+        return []
+
+    monkeypatch.setattr(local_ai, "models", none)
+    await w.e.duties._job_review(w.now)
+    h = await record_views.health(w.e)
+    assert {j["name"] for j in h["jobs"]} == {"backup", "check", "review", "learn"} and not h["paused"]
+    assert h["reviews"] == [{"ts": w.now, "kind": "week"}] and h["local"] == [] and h["claude_ts"] is None
+    assert h["computer"]["processors"] >= 1 and h["advice"] and h["records"] == str(w.e.folder)
+
+
+def test_a_small_account_sees_the_smallest_risk_of_each_market(w, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(w.e, "system_errors", lambda _: ())
+    crypto_signal(w)
+    small = record_views.small_account(w.e)
+    [x] = small["fits"]
+    atr = w.e.analysis("BTC-PERP", "4h").context.v.atr[-1]
+    assert x["name"] == "Bitcoin perpetual (OKX)" and x["risk"] == pytest.approx(2 * atr * 0.0001), "one contract of 0.0001"
+    assert small["current"] is None and small["left_out"] is None
+
+
 def test_an_empty_report_has_no_win_rate(w):  # noqa: F811
     r = reports.build(w.e, "CHALLENGE", "day")
     assert r["whole"]["win_rate"] is None and "no win rate" in r["missing"][0] and len(r["urdu"]) == 3
@@ -209,7 +279,20 @@ def test_wait_names_its_reasons_and_the_next_condition(w):  # noqa: F811
     assert t["action"] == "WAIT" and "fresh signal" in t["reasons"][0] and "candle has to close" in t["next"][0]
     w.do("UPDATE_SETTINGS", changes={"kill_switch": True})
     t = record_views.today(w.e)
-    assert t["reasons"][0] == "You pressed the stop switch." and "Turn the stop switch off" in t["next"][0]
+    assert t["reasons"][0] == "You pressed the stop switch." and "Allow new trades" in t["next"][0]
+
+
+def test_a_used_up_limit_is_named_before_any_signal_comes(w):  # noqa: F811
+    w.do("ADD_ENTRY", ledger="PAPER", kind="DEPOSIT", amount="10000")
+    assert not any("used up" in x or "fell too far" in x for x in record_views.today(w.e)["reasons"])
+    w.e.ledger.post(LedgerName.PAPER, Kind.TRADE_PNL, D(-199), w.now)
+    assert not any("used up" in x for x in record_views.today(w.e)["reasons"]), "one dollar is left of 2%"
+    w.e.ledger.post(LedgerName.PAPER, Kind.TRADE_PNL, D(-1), w.now)
+    t = record_views.today(w.e)
+    assert t["reasons"][0] == "Today's loss limit is used up." and today.NEXT["DAILY_LOSS"] in t["next"]
+    w.e.ledger.post(LedgerName.PAPER, Kind.TRADE_PNL, D(-1000), w.now)
+    reasons = record_views.today(w.e)["reasons"]
+    assert "This week's loss limit is used up." in reasons and "The account fell too far from its best." in reasons
 
 
 def test_an_allowed_setup_is_shown_with_its_past_and_what_speaks_against_it(w, monkeypatch):  # noqa: F811
@@ -235,6 +318,9 @@ def test_other_sizes_are_tried_without_changing_the_saved_one(w):  # noqa: F811
     assert w.e.settings.risk_per_trade_pct == D("0.5") and w.e.broker.open_trades() == []
     wrong = record_views.what_if(w.e, "XAU-PERP", Side.SHORT, D(3000), D(2970), D(1))
     assert not wrong["ok"] and "wrong side" in wrong["reason"]
+    w.do("ADD_ENTRY", ledger="PAPER", kind="WITHDRAWAL", amount="10000")
+    empty = record_views.what_if(w.e, "XAU-PERP", Side.LONG, D(3000), D(2970), D(1))
+    assert empty["reason"] == SIZE_TEXT["NO_EQUITY"], "a sentence, never a code"
 
 
 def test_replay_shows_exactly_what_the_chart_showed_then(w):  # noqa: F811
@@ -421,17 +507,18 @@ def test_a_picture_belongs_to_a_trade_and_must_be_a_picture(client):
     assert not client.post("/api/commands", json=send, headers=HEADERS).json()["ok"]
 
 
+LOCK = "passwörd 123"  # pragma: allowlist secret
+
+
 def test_a_copy_can_be_kept_elsewhere_and_come_back(client):
     plain = client.post("/api/backup-file", json={}, headers=HEADERS)
     assert plain.content.startswith(b"SQLite format 3") and ".db" in plain.headers["content-disposition"]
-    locked = client.post("/api/backup-file", json={"password": "passwörd 123"}, headers=HEADERS)
+    locked = client.post("/api/backup-file", json={"password": LOCK}, headers=HEADERS)
     assert locked.content.startswith(backup.MAGIC) and ".mmbackup" in locked.headers["content-disposition"]
-    assert client.post("/api/backup-file", json={"password": "short"}, headers=HEADERS).status_code == 422
+    assert client.post("/api/backup-file", json={"password": LOCK[:5]}, headers=HEADERS).status_code == 422
     r = client.post("/api/restore-file", content=locked.content, headers={**HEADERS, "X-Backup-Password": "wrong"})
     assert not r.json()["ok"] and not backup.note(client.engine.folder)["waiting"]
-    r = client.post(
-        "/api/restore-file", content=locked.content, headers={**HEADERS, "X-Backup-Password": "passw%C3%B6rd%20123"}
-    )
+    r = client.post("/api/restore-file", content=locked.content, headers={**HEADERS, "X-Backup-Password": quote(LOCK)})
     assert r.json()["ok"] and backup.note(client.engine.folder)["waiting"]
     assert not client.post("/api/restore-file", content=b"no", headers=HEADERS).json()["ok"]
 

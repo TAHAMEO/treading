@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, CircleCheck, Info, Trash2, Upload } from "lucide-react";
 import { type ChangeEvent, useRef, useState } from "react";
 import { LineChart } from "../charts/line";
-import { Empty, Panel, Result, Skeleton, Stat } from "../design/components";
+import { Empty, Panel, Result, Skeleton, Stat, Wide } from "../design/components";
 import { post, useCommand, useOwnTrades } from "../lib/api";
 import { atDay, atShort, money, price, share } from "../lib/format";
 import { useUi } from "../lib/store";
@@ -37,7 +37,7 @@ function Lessons({ v }: { v: Review }) {
 
 function Habits({ title, rows }: { title: string; rows: Habit[] }) {
   if (!rows.length) return null;
-  return <div className="stack-2"><h3>{title}</h3><div className="table-wrap"><table className="slim"><thead><tr><th>What</th><th className="right">Trades</th><th className="right">Won</th><th className="right">Result</th></tr></thead><tbody>{rows.map((x) => <tr key={x.name}><td>{x.name}</td><td className="right num">{x.trades}</td><td className="right num">{share(x.win_rate)}</td><td className="right"><Result value={x.total} /></td></tr>)}</tbody></table></div></div>;
+  return <div className="stack-2"><h3>{title}</h3><Wide><table className="slim"><thead><tr><th>What</th><th className="right">Trades</th><th className="right">Won</th><th className="right">Result</th></tr></thead><tbody>{rows.map((x) => <tr key={x.name}><td>{x.name}</td><td className="right num">{x.trades}</td><td className="right num">{share(x.win_rate)}</td><td className="right"><Result value={x.total} /></td></tr>)}</tbody></table></Wide></div>;
 }
 
 /** Small prices, like a currency pair, need more digits. */

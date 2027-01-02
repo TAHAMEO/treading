@@ -1,6 +1,6 @@
 import { Download, Undo2 } from "lucide-react";
 import { type SubmitEvent, useState } from "react";
-import { Chip, Empty, Field, Panel, Result, Segmented, Skeleton, Stat } from "../design/components";
+import { Chip, Empty, Field, Panel, Result, Segmented, Skeleton, Stat, Wide } from "../design/components";
 import { useCommand, useRecords } from "../lib/api";
 import { atShort, money, quantity } from "../lib/format";
 import type { Records } from "../lib/types";
@@ -51,7 +51,7 @@ export function RecordsScreen() {
       <header><h1>Records</h1><Segmented label="Record book" value={tab} onChange={setTab} options={[["INVESTING", "Investments"], ["REAL_RECORD", "Real account"], ["PAPER", "Paper"], ["PRACTICE", "Practice"]] as const} /></header>
       {!d ? <Skeleton height={300} /> : <div className={tab === "INVESTING" || tab === "REAL_RECORD" ? "cols main-side" : "cols"}>
         <div className="stack">
-          {tab === "INVESTING" && <Panel title="What you hold" help="investing" flush>{d.holdings.length ? <div className="table-wrap"><table><thead><tr><th>Asset</th><th className="right">Quantity</th><th className="right">Average price</th><th className="right">Paid</th><th className="right">Worth now</th><th className="right">Gain</th></tr></thead><tbody>{d.holdings.map((h) => <tr key={h.asset}><td>{h.asset}</td><td className="right num">{quantity(h.quantity)}</td><td className="right num">{money(h.average_price)}</td><td className="right num">{money(h.cost)}</td><td className="right num">{money(h.value)}</td><td className="right"><Result value={h.gain} /></td></tr>)}</tbody></table><p className="tiny faint" style={{ padding: "8px 16px 12px" }}>A dash means the app has no price source for that asset.</p></div> : <Empty>No holdings yet.</Empty>}</Panel>}
+          {tab === "INVESTING" && <Panel title="What you hold" help="investing" flush>{d.holdings.length ? <Wide><table><thead><tr><th>Asset</th><th className="right">Quantity</th><th className="right">Average price</th><th className="right">Paid</th><th className="right">Worth now</th><th className="right">Gain</th></tr></thead><tbody>{d.holdings.map((h) => <tr key={h.asset}><td>{h.asset}</td><td className="right num">{quantity(h.quantity)}</td><td className="right num">{money(h.average_price)}</td><td className="right num">{money(h.cost)}</td><td className="right num">{money(h.value)}</td><td className="right"><Result value={h.gain} /></td></tr>)}</tbody></table><p className="tiny faint" style={{ padding: "8px 16px 12px" }}>A dash means the app has no price source for that asset.</p></Wide> : <Empty>No holdings yet.</Empty>}</Panel>}
           {tab !== "INVESTING" && <Panel title="Balance"><dl className="stats"><Stat label="USD"><span className="num">{money(d.ledgers[tab]?.balance)}</span></Stat><Stat label="Entries"><span className="num">{d.ledgers[tab]?.count}</span></Stat></dl></Panel>}
           <Ledger d={d} name={tab} />
         </div>

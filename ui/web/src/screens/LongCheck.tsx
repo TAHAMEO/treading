@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { FanChart } from "../charts/fan";
-import { Chip, Panel, Result, Segmented, Skeleton, Stat } from "../design/components";
+import { Chip, Panel, Result, Segmented, Skeleton, Stat, Wide } from "../design/components";
 import { useExpect } from "../lib/api";
 import { percent, price, r, share, signed } from "../lib/format";
 import { useUi } from "../lib/store";
@@ -10,10 +10,10 @@ import { GROUPS, worth, YearBars } from "./Plan";
 
 function Parts({ title, rows }: { title: string; rows: [string, Part & { low?: number; high?: number }][] }) {
   return (
-    <div className="stack-2"><h3>{title}</h3><div className="table-wrap"><table className="slim">
+    <div className="stack-2"><h3>{title}</h3><Wide><table className="slim">
       <thead><tr><th>Where</th><th className="right">Trades</th><th className="right">Won</th><th className="right">Per trade</th></tr></thead>
       <tbody>{rows.map(([name, x]) => <tr key={name}><td>{name}</td><td className="right num">{x.trades.toLocaleString("en-US")}</td><td className="right num">{share(x.win_rate)}</td><td className="right"><Result value={x.mean_r} text={r(x.mean_r)} /></td></tr>)}</tbody>
-    </table></div></div>
+    </table></Wide></div>
   );
 }
 
@@ -70,10 +70,10 @@ export function DialPanel({ dial }: { dial: Dial }) {
   const { fresh: f } = dial;
   return (
     <Panel title="Why not 90% wins? The same trades with other targets" help="dial" flush>
-      <div className="table-wrap"><table>
+      <Wide><table>
         <thead><tr><th>Target</th><th style={{ minWidth: 140 }}>Won</th><th className="right">Won</th><th style={{ minWidth: 140 }}>Left after costs</th><th className="right">Per trade</th><th className="right">100 trades at 1% risk</th></tr></thead>
         <tbody>{dial.rows.map((x) => <tr key={x.target} aria-selected={x.target === dial.chosen}><td className="num">{price(x.target, 2)} R{x.target === dial.chosen && <div className="tiny faint">High win rate uses this</div>}</td><td><div className="score" aria-hidden="true"><i className="low" style={{ width: share(x.won, 1) }} /></div></td><td className="right num">{share(x.won)}</td><td><div className="score" aria-hidden="true"><i style={{ width: share(Math.max(0, x.mean_r) / best, 1) }} /></div></td><td className="right"><Result value={x.mean_r} places={3} text={`${signed(x.mean_r, 3)} R`} /></td><td className="right"><Result value={x.mean_r} text={`${signed(x.mean_r * 100, 1)}%`} /></td></tr>)}</tbody>
-      </table></div>
+      </table></Wide>
       <p className="small muted board-note">A target of 0.50 R pays half of what a loss costs. Measured once on gold from 2019, Bitcoin and Ether from 2022, which the scorer never saw. Two rules were fixed before the test, 0.33 R and 0.50 R. Only 0.50 R passed, and on gold alone it is not proven. On {f.markets} other markets it won {share(f.won)} of {f.trades.toLocaleString("en-US")} trades but made only {signed(f.mean_r, 3)} R per trade, which may be luck. So the app offers it for its own three markets only.</p>
     </Panel>
   );

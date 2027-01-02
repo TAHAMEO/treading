@@ -1,7 +1,7 @@
 import { DownloadCloud, FlaskConical, ListChecks } from "lucide-react";
 import { type SubmitEvent, useMemo, useState } from "react";
 import { LineChart, type LineSeries } from "../charts/line";
-import { CheckRow, Empty, Field, Note, Panel, Skeleton } from "../design/components";
+import { CheckRow, Empty, Field, Note, Panel, Skeleton, Wide } from "../design/components";
 import { useCommand, useResearch, useStudy } from "../lib/api";
 import { atDay, atShort, price, r, share } from "../lib/format";
 import { TIME_NAMES } from "../lib/times";
@@ -35,10 +35,10 @@ function StudyView({ s, name }: { s: Study; name: string }) {
         </div>
       </Panel>
       <Panel title="Average result per trade" help="compare" flush>
-        <div className="table-wrap"><table>
+        <Wide><table>
           <thead><tr><th>Rule</th><th className="right">Trades</th><th className="right">Average</th><th>Likely range, with zero marked</th><th className="right">Winners</th><th className="right">Total</th><th className="right">Worst drop</th></tr></thead>
           <tbody>{ROWS.map(([k]) => { const x = s.table[k]; return <tr key={k}><td>{NAMES[k]}</td><td className="right num">{x.trades}</td><td className="right num">{r(x.mean_r)}</td><td>{x.low !== null && x.high !== null && x.mean_r !== null ? <div className="ci" title={`${r(x.low)} to ${r(x.high)}`}><u style={{ left: at(0) }} /><i style={{ left: at(x.low), right: `calc(100% - ${at(x.high)})` }} /><b className={k === "idea" ? "" : "quiet"} style={{ left: at(x.mean_r) }} /></div> : "–"}</td><td className="right num">{share(x.win_rate)}</td><td className="right num">{r(x.total_r)}</td><td className="right num">{price(x.worst_drop_r, 1)} R</td></tr>; })}</tbody>
-        </table></div>
+        </table></Wide>
       </Panel>
       <Panel title="Total result over the unseen period" flush>{series.length ? <div style={{ paddingBottom: 12 }}><LineChart series={series} height={260} format={fmtR} label="Total result of each rule over time, in R" zero /></div> : <Empty>No trades to draw.</Empty>}</Panel>
       <Panel title="How this was tested"><div className="small muted stack-2">
@@ -61,13 +61,13 @@ function Scoreboard({ d, open, onPick }: { d: Research; open: number | undefined
   const passed = cells.filter((x) => x.verdict === "PASSED").length;
   return (
     <Panel title="All tests side by side" help="scoreboard" flush>
-      <div className="table-wrap"><table className="board">
+      <Wide><table className="board">
         <thead><tr><th>Idea</th>{columns.map((c) => <th key={c} className="right">{c}</th>)}</tr></thead>
         <tbody>{d.strategies.flatMap((s) => s.timeframes.filter((t) => cells.some((x) => x.strategy === s.id && x.timeframe === t)).map((t) => <tr key={s.id + t}><td>{s.name}, {t}</td>{columns.map((c) => {
           const x = newest.get(`${s.id}|${t}|${c}`);
           return <td key={c} className="right">{x ? <button className="board-cell" aria-pressed={x.id === open} aria-label={`${s.name}, ${t}, ${c}: ${r(x.mean_r)}, ${x.trades} trades. ${VERDICT[x.verdict]?.[0] ?? ""}`} onClick={() => onPick(x.id)}><span className={`num ${x.verdict === "PASSED" ? "pass" : ""}`}>{r(x.mean_r)}</span><span className="tiny faint">{x.trades} trades</span></button> : <span className="faint">–</span>}</td>;
         })}</tr>))}</tbody>
-      </table></div>
+      </table></Wide>
       <p className="small muted board-note">{passed ? `${passed} of ${cells.length} passed.` : `None of these ${cells.length} passed.`} The number is the average result per trade after costs, on data the idea had not seen.</p>
     </Panel>
   );

@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, Check, Minus, X } from "lucide-react";
-import { Chip, Empty, Note, Panel, Skeleton } from "../design/components";
+import { Chip, Empty, Note, Panel, Skeleton, Wide } from "../design/components";
 import { usePrediction } from "../lib/api";
 import { atShort, price, share } from "../lib/format";
 import type { Horizon, Overview, PastGuess } from "../lib/types";
@@ -38,11 +38,11 @@ function Card({ h, now, decimals }: { h: Horizon; now: number; decimals: number 
           <RangeBar h={h} now={now} decimals={decimals} />
           <p className="small muted">Half of the time between <span className="num">{price(h.half_low, decimals)}</span> and <span className="num">{price(h.half_high, decimals)}</span>. The mark is the price when it was made.</p></div>
         <Lean h={h} />
-        <div className="table-wrap"><table className="slim"><thead><tr><th>How often it was right</th><th className="right">Test years</th><th className="right">This chart</th></tr></thead><tbody>
+        <Wide><table className="slim"><thead><tr><th>How often it was right</th><th className="right">Test years</th><th className="right">This chart</th></tr></thead><tbody>
           <tr><td>Price stayed inside (should be 80%)</td><td className="right num">{share(h.tested.inside_most)}</td><td className="right num">{share(h.live.inside_most)}</td></tr>
           <tr><td>Inside the dark part (should be 50%)</td><td className="right num">{share(h.tested.inside_half)}</td><td className="right num">{share(h.live.inside_half)}</td></tr>
           {h.up !== null && <><tr><td>Direction</td><td className="right num">{share(h.tested.right, 1)}</td><td className="right num">{share(h.live.right, 1)}</td></tr><tr><td>Direction, its surest tenth</td><td className="right num">{share(h.tested.sure_right, 1)}</td><td className="right faint">–</td></tr></>}
-          <tr><td>Guesses counted</td><td className="right num">{h.tested.moments.toLocaleString("en-US")}</td><td className="right num">{h.live.moments.toLocaleString("en-US")}</td></tr></tbody></table></div>
+          <tr><td>Guesses counted</td><td className="right num">{h.tested.moments.toLocaleString("en-US")}</td><td className="right num">{h.live.moments.toLocaleString("en-US")}</td></tr></tbody></table></Wide>
       </div>
     </Panel>
   );

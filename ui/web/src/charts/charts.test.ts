@@ -1,5 +1,6 @@
 import * as fc from "fast-check";
 import { expect, it, vi } from "vitest";
+import { setZone } from "../lib/format";
 
 vi.mock("lightweight-charts", () => ({ LineStyle: {}, CandlestickSeries: {}, LineSeries: {}, CrosshairMode: {}, TickMarkType: { Year: 0, Month: 1, DayOfMonth: 2, Time: 3, TimeWithSeconds: 4 }, createChart: vi.fn(), createSeriesMarkers: vi.fn() }));
 const { TickMarkType } = await import("lightweight-charts");
@@ -22,13 +23,13 @@ it("replay never shows anything that was not known yet", () => {
   }));
 });
 
-it("labels the time axis in local time, and daily candles by their own date", () => {
+it("labels the time axis in the chosen time zone, and daily candles by their own date", () => {
   const midnightUtc = Date.UTC(2026, 6, 14);
   expect(tick(midnightUtc, TickMarkType.DayOfMonth, true)).toBe("14 Jul");
-  const local = new Date(midnightUtc);
-  const minute = `${String(local.getHours()).padStart(2, "0")}:${String(local.getMinutes()).padStart(2, "0")}`;
-  expect(tick(midnightUtc, TickMarkType.Time, false)).toBe(minute);
-  expect(tick(midnightUtc, TickMarkType.DayOfMonth, false)).toBe(minute === "00:00" ? "14 Jul" : `${local.getDate()} Jul ${minute}`);
+  expect([tick(midnightUtc, TickMarkType.Time, false), tick(midnightUtc, TickMarkType.DayOfMonth, false)]).toEqual(["05:00", "14 Jul 05:00"]);
+  setZone("UTC");
+  expect([tick(midnightUtc, TickMarkType.Time, false), tick(midnightUtc, TickMarkType.DayOfMonth, false)]).toEqual(["00:00", "14 Jul"]);
+  setZone("PKT");
 });
 
 it("axis steps are round and give a sensible number of lines", () => {

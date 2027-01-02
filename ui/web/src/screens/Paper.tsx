@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Download, Image as ImageIcon } from "lucide-react";
 import { type SubmitEvent, useMemo, useState } from "react";
 import { LineChart } from "../charts/line";
-import { Chip, Empty, Field, Panel, Result, Segmented, Skeleton, Stat } from "../design/components";
+import { Chip, Empty, Field, Panel, Result, Segmented, Skeleton, Stat, Wide } from "../design/components";
 import { post, useCommand, usePaper } from "../lib/api";
 import { atShort, money, price, quantity, r, share } from "../lib/format";
 import { useUi } from "../lib/store";
@@ -35,7 +35,7 @@ function Journal({ t }: { t: ClosedTrade }) {
   const risk = Number(t.risk), net = Number(t.net);
   const plan = t.target && risk > 0 ? (Math.abs(Number(t.target) - Number(t.entry)) * Number(t.units)) / risk : null;
   return <div className="cols two"><div className="stack-2"><h3>Planned and real</h3>
-    <div className="table-wrap"><table className="slim"><tbody><tr><td>Planned loss at the stop</td><td className="right num">{money(-risk)}</td></tr><tr><td>Real result</td><td className="right"><Result value={net} /></td></tr>{plan !== null && plan > 0 && <tr><td>Planned win at the target</td><td className="right num">{r(plan)}</td></tr>}<tr><td>Real result for 1 at risk</td><td className="right"><Result value={t.r} text={r(t.r)} /></td></tr></tbody></table></div>
+    <Wide><table className="slim"><tbody><tr><td>Planned loss at the stop</td><td className="right num">{money(-risk)}</td></tr><tr><td>Real result</td><td className="right"><Result value={net} /></td></tr>{plan !== null && plan > 0 && <tr><td>Planned win at the target</td><td className="right num">{r(plan)}</td></tr>}<tr><td>Real result for 1 at risk</td><td className="right"><Result value={t.r} text={r(t.r)} /></td></tr></tbody></table></Wide>
     {t.r < -1.15 && <p className="small"><Chip tone="warn">Worse than planned</Chip> It lost more than the stop allowed for, because price jumped or costs were higher.</p>}
     <div className="stack-2"><h3>Picture</h3>{t.picture ? <><a href={`/api/picture/${String(t.id)}`} target="_blank" rel="noopener noreferrer"><img className="shot" src={`/api/picture/${String(t.id)}`} alt="What you saved for this trade" /></a><button className="btn sm" style={{ justifySelf: "start" }} disabled={busy} onClick={() => void send("REMOVE_PICTURE", { trade_id: t.id }, "Picture removed.")}>Remove the picture</button></> : <label className="btn sm" style={{ justifySelf: "start" }}>Add a picture<input type="file" className="sr" accept="image/png,image/jpeg" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; void picture(f); }} /></label>}<p className="tiny faint">PNG or JPEG, up to 4 MB. It stays on this computer.</p></div></div>
     <div className="stack-2"><form className="stack-2" onSubmit={(e) => { e.preventDefault(); void send("NOTE_TRADE", { trade_id: t.id, note }, "Note saved."); }}><p className="small muted">{t.reason}</p><Field label="Your note"><textarea maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What did you see? What would you do differently?" /></Field><button className="btn sm" style={{ justifySelf: "start" }} disabled={busy || note === t.note}>Save note</button></form>
@@ -46,10 +46,10 @@ function Open({ trades }: { trades: OpenTrade[] }) {
   const { send, busy } = useCommand();
   if (!trades.length) return <Empty>No open trades.</Empty>;
   return (
-    <div className="table-wrap"><table>
+    <Wide><table>
       <thead><tr><th>Trade</th><th className="right">Size</th><th className="right">Entry</th><th className="right">Now</th><th className="right">Stop</th><th className="right">Target</th><th className="right">Result, USD</th><th /></tr></thead>
       <tbody>{trades.map((t) => <tr key={t.id}><td><SideWord side={t.side} /> {t.name}<div className="tiny faint">{IDEA_NAMES[t.strategy] ?? t.strategy}{t.score !== null && `, score ${share(t.score)}`}</div><div className="tiny faint">{atShort(t.opened_ts)}</div></td><td className="right num">{quantity(t.volume)}</td><td className="right num">{price(t.entry, t.decimals)}</td><td className="right num">{price(t.price, t.decimals)}</td><td className="right num">{price(t.stop, t.decimals)}</td><td className="right num">{t.half_ts ? <span className="small"><Chip tone="ok">Half closed</Chip></span> : t.half !== null ? <><span className="small faint">Half at</span> {price(t.half, t.decimals)}</> : t.target === null ? <span className="small faint">Stop follows</span> : price(t.target, t.decimals)}</td><td className="right"><Result value={t.floating} /></td><td className="right"><button className="btn sm" disabled={busy} onClick={() => void send("CLOSE_TRADE", { trade_id: t.id })}>Close now</button></td></tr>)}</tbody>
-    </table></div>
+    </table></Wide>
   );
 }
 
@@ -72,8 +72,8 @@ function Closed({ trades }: { trades: ClosedTrade[] }) {
 function ByIdea({ trades }: { trades: ClosedTrade[] }) {
   const ids = [...new Set(trades.map((t) => t.strategy))];
   return (
-    <div className="table-wrap"><table><thead><tr><th>Idea</th><th className="right">Trades</th><th className="right">Won</th><th className="right">Average</th><th className="right">Result, USD</th></tr></thead>
-      <tbody>{ids.map((id) => { const own = trades.filter((t) => t.strategy === id); const sum = own.reduce((a, t) => a + Number(t.net), 0); return <tr key={id}><td>{IDEA_NAMES[id] ?? id}</td><td className="right num">{own.length}</td><td className="right num">{share(own.filter((t) => Number(t.net) > 0).length / own.length)}</td><td className="right"><Result value={own.reduce((a, t) => a + t.r, 0) / own.length} text={r(own.reduce((a, t) => a + t.r, 0) / own.length)} /></td><td className="right"><Result value={sum} /></td></tr>; })}</tbody></table></div>
+    <Wide><table><thead><tr><th>Idea</th><th className="right">Trades</th><th className="right">Won</th><th className="right">Average</th><th className="right">Result, USD</th></tr></thead>
+      <tbody>{ids.map((id) => { const own = trades.filter((t) => t.strategy === id); const sum = own.reduce((a, t) => a + Number(t.net), 0); return <tr key={id}><td>{IDEA_NAMES[id] ?? id}</td><td className="right num">{own.length}</td><td className="right num">{share(own.filter((t) => Number(t.net) > 0).length / own.length)}</td><td className="right"><Result value={own.reduce((a, t) => a + t.r, 0) / own.length} text={r(own.reduce((a, t) => a + t.r, 0) / own.length)} /></td><td className="right"><Result value={sum} /></td></tr>; })}</tbody></table></Wide>
   );
 }
 

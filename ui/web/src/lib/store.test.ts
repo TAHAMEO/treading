@@ -11,8 +11,9 @@ const ui = () => useUi.getState();
 it("starts on Home with the practice account and the simple view", () => {
   expect([ui().screen, ui().symbol, ui().timeframe, ui().theme, ui().account]).toEqual(["home", "XAU-PERP", "4h", "dark", "PRACTICE"]);
   expect([ui().motion, ui().expert, ui().welcomed, ui().palette, ui().drawer, ui().solid]).toEqual([true, false, false, false, false, false]);
-  expect(Object.entries(ui().overlays).filter(([, on]) => on).map(([k]) => k)).toEqual(["plan", "past"]);
+  expect(Object.entries(ui().overlays).filter(([, on]) => on).map(([k]) => k)).toEqual(["plan", "past", "forecast"]);
   expect([ui().idea, ui().indicatorOn, ui().accent]).toEqual(["smart_breakout", false, "iris"]);
+  expect([ui().zone, ui().language, ui().asked]).toEqual(["PKT", "en", []]);
 });
 
 it("moves between screens, closes what was open, and follows the back button", () => {
@@ -50,7 +51,7 @@ it("remembers choices but not what was open", () => {
   ui().set({ theme: "light", expert: true, drawer: true });
   const saved = JSON.parse(localStorage.getItem("marketmind") ?? "{}") as { state: Record<string, unknown> };
   expect(saved.state).toMatchObject({ theme: "light", expert: true, symbol: "XAU-PERP" });
-  expect(Object.keys(saved.state).sort()).toEqual(["accent", "account", "expert", "idea", "indicator", "indicatorOn", "motion", "overlays", "symbol", "theme", "timeframe", "welcomed"]);
+  expect(Object.keys(saved.state).sort()).toEqual(["accent", "account", "expert", "idea", "indicator", "indicatorOn", "language", "motion", "overlays", "symbol", "theme", "timeframe", "welcomed", "zone"]);
 });
 
 it("keeps the owner's choices from version 1 and shows the new trade zones", async () => {

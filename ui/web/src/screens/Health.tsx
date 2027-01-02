@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { ArchiveRestore, Download, FileUp, Play } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { CheckRow, Chip, Field, Modal, Note, Panel, Setting, Skeleton, Stat, Switch } from "../design/components";
+import { CheckRow, Chip, Field, Modal, Note, Panel, Setting, Skeleton, Stat, Switch, Wide } from "../design/components";
 import { post, useCommand, useDiagnostics, useHealth } from "../lib/api";
 import { ago, atClock, atShort, price } from "../lib/format";
 import { useUi } from "../lib/store";
@@ -20,7 +20,7 @@ function Jobs({ h, now }: { h: AppHealth; now: number }) {
   const { send, busy } = useCommand();
   return (
     <Panel title="Work the app does by itself" help="jobs" flush actions={<Switch on={!h.paused} disabled={busy} label="Automatic work" onChange={(v) => void send("UPDATE_SETTINGS", { changes: { jobs_paused: !v } }, v ? "Automatic work is on." : "Automatic work is paused.")} />}>
-      <div className="table-wrap"><table><thead><tr><th>Work</th><th>State</th><th>Last time done</th><th>Next</th><th /></tr></thead><tbody>{h.jobs.map((j) => { const [word, tone] = state(j, h.paused); return <tr key={j.name}><td><strong>{j.title}</strong><p className="small muted">{j.what}</p>{j.note && <p className="small">{j.note}</p>}</td><td><Chip tone={tone}>{word}</Chip></td><td className="num small">{j.good_ts ? atShort(j.good_ts) : "–"}</td><td className="num small">{h.paused ? "–" : j.due_ts <= now ? "Soon" : atShort(j.due_ts)}</td><td className="right"><button className="btn sm" disabled={busy || j.running} aria-label={`Run now: ${j.title}`} onClick={() => void send("RUN_JOB", { name: j.name }, `Started: ${j.title}.`)}><Play size={13} />Run now</button></td></tr>; })}</tbody></table></div>
+      <Wide><table><thead><tr><th>Work</th><th>State</th><th>Last time done</th><th>Next</th><th /></tr></thead><tbody>{h.jobs.map((j) => { const [word, tone] = state(j, h.paused); return <tr key={j.name}><td><strong>{j.title}</strong><p className="small muted">{j.what}</p>{j.note && <p className="small">{j.note}</p>}</td><td><Chip tone={tone}>{word}</Chip></td><td className="num small">{j.good_ts ? atShort(j.good_ts) : "–"}</td><td className="num small">{h.paused ? "–" : j.due_ts <= now ? "Soon" : atShort(j.due_ts)}</td><td className="right"><button className="btn sm" disabled={busy || j.running} aria-label={`Run now: ${j.title}`} onClick={() => void send("RUN_JOB", { name: j.name }, `Started: ${j.title}.`)}><Play size={13} />Run now</button></td></tr>; })}</tbody></table></Wide>
     </Panel>
   );
 }
@@ -90,7 +90,7 @@ function Parts(): ReactNode {
           {d.recording.problem && <Note tone="warn">{d.recording.problem}</Note>}{d.crashes.length > 0 && <Note tone="warn">{d.crashes.length} crash reports are saved. The help file includes them. It has no passwords or account numbers.</Note>}
         </div>
       </Panel>
-      <Panel title="Data sources" flush><div className="table-wrap"><table><thead><tr><th>Source</th><th>Connection</th><th className="right">Price age</th><th>Order book</th><th className="right">Breaks fixed</th></tr></thead><tbody>{d.feeds.map((f) => <tr key={f.symbol}><td>{f.name}</td><td>{f.connected ? <Chip tone="ok">Connected</Chip> : <span className="small muted">{f.message || "Not connected"}</span>}</td><td className="right num">{f.quote_age_ms === null ? "–" : ago(f.quote_age_ms)}</td><td className="small">{f.book.toLowerCase().replaceAll("_", " ")}</td><td className="right num">{f.gaps}</td></tr>)}</tbody></table></div></Panel>
+      <Panel title="Data sources" flush><Wide><table><thead><tr><th>Source</th><th>Connection</th><th className="right">Price age</th><th>Order book</th><th className="right">Breaks fixed</th></tr></thead><tbody>{d.feeds.map((f) => <tr key={f.symbol}><td>{f.name}</td><td>{f.connected ? <Chip tone="ok">Connected</Chip> : <span className="small muted">{f.message || "Not connected"}</span>}</td><td className="right num">{f.quote_age_ms === null ? "–" : ago(f.quote_age_ms)}</td><td className="small">{f.book.toLowerCase().replaceAll("_", " ")}</td><td className="right num">{f.gaps}</td></tr>)}</tbody></table></Wide></Panel>
       {expert && <Panel title="Log"><pre style={{ maxHeight: 280 }} tabIndex={0}>{[...d.log].reverse().map((l) => `${atClock(l.ts)} ${l.level} ${l.where}: ${l.msg}`).join("\n") || "Empty"}</pre></Panel>}
     </>
   );

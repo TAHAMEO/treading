@@ -8,6 +8,7 @@ import { time } from "../design/motion";
 import { useChart, useEvidence, useIndicatorLines, useIndicators, useLive, usePaper, usePlan, useReplay, useToday } from "../lib/api";
 import { atShort, price, share } from "../lib/format";
 import { type OverlayName, useUi } from "../lib/store";
+import { TIME_NAMES } from "../lib/times";
 import type { ChartData, Instrument, Overview, StructureEvent } from "../lib/types";
 import { FramePicker } from "./Frames";
 import { IndicatorCard } from "./Indicators";
@@ -74,9 +75,11 @@ function Then({ inst, at }: { inst: Instrument; at: number }) {
     <Panel title="What the app said then" help="replay">
       {!ideas ? <Skeleton height={160} /> : !idea ? <p className="small muted">Too few candles before this moment.</p> : <div className="stack-2">
         <div className="row between wrap"><strong>{idea.name}</strong><span className="small faint">{atShort(moment)}</span></div>
+        {!idea.fits ? <p className="small">This idea trades candles of {idea.timeframes.map((t) => TIME_NAMES[t]).join(", ")}.</p> : <>
         <p className="small">{idea.text}</p>
         {idea.levels.map((l) => <p key={l.side} className="small"><SideWord side={l.side} /> <span className="num">{price(l.price, inst.decimals)}</span>, stop <span className="num">{price(l.stop, inst.decimals)}</span></p>)}
         {idea.last_break && <p className="small muted">Newest breakout then: score {share(idea.last_break.score)}, it needed {share(idea.last_break.needed)}.</p>}
+        </>}
         <p className="tiny faint">Worked out again from candles that had closed by then. Step forward to see what followed.</p>
       </div>}
     </Panel>

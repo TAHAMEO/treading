@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useDeferredValue, useState } from "react";
-import { Field, Panel, Stat } from "../design/components";
+import { Field, Panel, Stat, Wide } from "../design/components";
 import { get } from "../lib/api";
 import { money, price, quantity } from "../lib/format";
 import type { Instrument, WhatIf } from "../lib/types";
@@ -25,7 +25,7 @@ export function WhatIfPanel({ inst }: { inst: Instrument }) {
         <label className="slide"><span className="row between"><span>Risk on this trade</span><strong className="num">{price(f.risk, 2)}%</strong></span><input type="range" min={0.05} max={2} step={0.05} value={f.risk} onChange={(e) => setF({ ...f, risk: Number(e.target.value) })} /></label>
         {!good ? <p className="small muted">{now > 0 ? "Write the prices as plain numbers." : "No live price, so write an entry and a stop."}</p> : isError ? <p className="small muted">Check the numbers.</p> : d && (!d.ok ? <p className="small muted" role="status">{d.reason}</p> : <>
           <dl className="stats"><Stat label="Size"><span className="num">{quantity(d.volume)}</span> <span className="small faint">{d.volume_name}</span></Stat><Stat label="Worth, USD"><span className="num">{money(d.notional)}</span></Stat></dl>
-          <div className="table-wrap"><table className="slim"><thead><tr><th>What happens</th><th className="right">Loss, USD</th><th className="right">Of the account</th></tr></thead><tbody>{d.cases.map((c) => <tr key={c.name}><td>{c.name}</td><td className="right num">{money(c.loss)}</td><td className="right num">{c.pct === null ? "–" : `${price(c.pct, 2)}%`}</td></tr>)}</tbody></table></div>
+          <Wide><table className="slim"><thead><tr><th>What happens</th><th className="right">Loss, USD</th><th className="right">Of the account</th></tr></thead><tbody>{d.cases.map((c) => <tr key={c.name}><td>{c.name}</td><td className="right num">{money(c.loss)}</td><td className="right num">{c.pct === null ? "–" : `${price(c.pct, 2)}%`}</td></tr>)}</tbody></table></Wide>
           <p className="small muted">{Number(d.day_left_after) < 0 ? "This would not fit the daily limit any more, so the app would refuse it." : <>After this loss, <span className="num">{money(d.day_left_after)}</span> USD of the daily limit would be left.</>} Your saved risk is {d.saved_pct}%.</p></>)}
       </div>
     </Panel>
