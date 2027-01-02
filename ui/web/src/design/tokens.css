@@ -181,7 +181,7 @@ pre { margin: 0; padding: var(--s3); background: var(--sunken); border: 1px soli
 .slide { display: grid; gap: 8px; font-size: 13px; } input[type="range"] { accent-color: var(--accent-solid); width: 100%; }
 .wizard { width: min(660px, calc(100vw - 24px)); top: 8vh; max-height: 84vh; } .progress { display: flex; gap: 6px; } .progress i { flex: 1; height: 4px; border-radius: 999px; background: var(--line-strong); transition: background var(--standard); } .progress i.on { background: var(--accent); } .machine { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--s3); } .machine .tile { padding: var(--s3); } .machine .tile strong { font-size: 15px; overflow-wrap: anywhere; } .machine svg { color: var(--accent); }
 @media (max-width: 1180px) { .now { grid-template-columns: minmax(0, 1fr); gap: var(--s5); } }
-@media (max-width: 560px) { .now-answer { grid-template-columns: minmax(0, 1fr); gap: var(--s3); } .lamp { width: 56px; height: 56px; } .hundred { grid-template-columns: minmax(0, 1fr); } .setting { grid-template-columns: minmax(0, 1fr); gap: var(--s2); } .trip { margin: 0 14px; } .top .clock { padding: 0 6px; } .top .clock .faint { display: none; } }
+@media (max-width: 560px) { .now-answer { grid-template-columns: minmax(0, 1fr); gap: var(--s3); } .lamp { width: 56px; height: 56px; } .hundred { grid-template-columns: minmax(0, 1fr); } .setting { grid-template-columns: minmax(0, 1fr); gap: var(--s2); } .trip { margin: 0 14px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition-duration: 0.01ms !important; } }
 [data-motion="off"] *, [data-motion="off"] *::before, [data-motion="off"] *::after { animation: none !important; transition-duration: 0.01ms !important; }
 @media print { .rail, .top { display: none; } main { overflow: visible; } }
@@ -231,4 +231,11 @@ kbd { font: 11px var(--mono); }
   .top { gap: 8px; padding: 0 12px 0 8px; } .top .chip, .stop-label, td .tiny { display: none; } .quote { flex: 1; gap: 4px; } .quote select { max-width: 130px; font-size: 14px; } .quote .px { font-size: 14px; }
   .app { grid-template-columns: 48px 1fr; } .rail { padding: 4px; } .toasts { right: 8px; width: min(340px, calc(100vw - 16px)); }
 }
-@media (max-width: 560px) { .panel > .head, .stack > .row, .seg { flex-wrap: wrap; } .field { min-width: 0; } .field input { min-width: 0; max-width: 100%; } .slim { font-size: 12.5px; } }
+@media (max-width: 560px) {
+  /* The two-letter clock would sit on top of the price. Settings switches the time zone too. */
+  .top .clock { display: none; }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); } .stats .num { overflow-wrap: anywhere; }
+  .quote select { max-width: 104px; }
+  .btn.pill { height: auto; min-height: 28px; padding-block: 4px; white-space: normal; text-align: start; }
+}
+@media (max-width: 560px) { .panel > .head, .stack > .row, .seg { flex-wrap: wrap; } .stack > .row.nowrap { flex-wrap: nowrap; } .panel > .head h2 { flex: 0 1 auto; max-width: calc(100% - 40px); } .field { min-width: 0; } .field input { min-width: 0; max-width: 100%; } .slim { font-size: 12.5px; } }

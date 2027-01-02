@@ -74,6 +74,8 @@ class Engine:
         self.setups: dict[str, Setup] = {}
         self.walls: dict[str, list[dict[str, float | str | int]]] = {}
         self.checked: dict[int, int] = {}
+        self.challenge_refusal: dict[str, Any] | None = None
+        """The newest fresh signal the challenge account had to leave out, and why."""
         self.desk = Desk()
         self.cot: list[cftc.CotWeek] = []
         self.cot_error = ""
@@ -381,10 +383,20 @@ class Engine:
         return (*self.faults.values(), *slow)
 
     def limits_for(self, ledger: LedgerName) -> Settings:
-        """The challenge account has its own risk per trade. Every other limit is the same for all accounts."""
+        """The challenge account has its own risk per trade, and room for exactly one such trade at least.
+
+        Without that room a linked-market limit of 1% would refuse every trade that risks 2%. All other limits are shared.
+        """
         if ledger is not LedgerName.CHALLENGE:
             return self.settings
-        return self.settings.model_copy(update={"risk_per_trade_pct": self.settings.challenge_risk_pct})
+        s, risk = self.settings, self.settings.challenge_risk_pct
+        return s.model_copy(
+            update={
+                "risk_per_trade_pct": risk,
+                "max_group_risk_pct": max(s.max_group_risk_pct, risk),
+                "max_open_risk_pct": max(s.max_open_risk_pct, risk),
+            }
+        )
 
     def judge(self, setup: Setup, now: int, ledger: LedgerName | None = None) -> GateResult:
         state = self.states[setup.symbol]
@@ -474,7 +486,12 @@ class Engine:
                 ledger = LedgerName.CHALLENGE
             if self.late(setup, now) or self.taken(setup, ledger) or self._sideways(setup):
                 continue
-            if self.judge(setup, now, ledger).primary is not None:
+            first = self.judge(setup, now, ledger).primary
+            if for_challenge:
+                self.challenge_refusal = None if first is None else {
+                    "ts": now, "what": f"{self.states[setup.symbol].inst.name}, {setup.timeframe}", "text": first.message,
+                }  # fmt: skip
+            if first is not None:
                 continue
             self.db.execute("BEGIN IMMEDIATE")
             try:

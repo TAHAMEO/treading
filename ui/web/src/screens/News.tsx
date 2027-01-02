@@ -70,7 +70,7 @@ function Headline({ h, now }: { h: HeadlineRow; now: number }) {
   return (
     <li className="headline">
       <DirectionIcon dir={dirOf(h.tone)} />
-      <div><a href={h.link} target="_blank" rel="noopener noreferrer">{h.title}<ExternalLink size={12} aria-label="Opens the article" /></a>
+      <div><a href={h.link} target="_blank" rel="noopener noreferrer"><span translate="no">{h.title}</span><ExternalLink size={12} aria-label="Opens the article" /></a>
         <p className="tiny faint">{h.source}, {ago(now - h.ts)} ago{h.guess && ". A guess about the future, not counted"}{h.reasons.length > 0 && `. Names ${h.reasons.map((x) => x.text).join(", ")}`}</p></div>
     </li>
   );

@@ -21,6 +21,7 @@ from marketmind.engine.duties import duel
 from marketmind.engine.today import today as what_now
 from marketmind.ledger.ledger import LedgerName
 from marketmind.research import three_way
+from marketmind.risk.gate import SIZE_TEXT
 from marketmind.risk.sizing import size_position
 
 GOING = {
@@ -109,6 +110,7 @@ def small_account(e: Engine) -> dict[str, Any]:
         {
             "current": challenge.current(e.db), "past": challenge.past(e.db), "on": e.settings.challenge_on,
             "risk_pct": e.settings.challenge_risk_pct, "measured": challenge.measured(), "fits": fits,
+            "left_out": e.challenge_refusal,
             "paper": views.paper(e, LedgerName.CHALLENGE), "now": now,
         }
     )  # fmt: skip
@@ -172,7 +174,9 @@ def what_if(e: Engine, symbol: str, side: Side, entry: Decimal, stop: Decimal, r
     open_left = a["equity"] * s.max_open_risk_pct / 100 - a["open_risk"]
     return page(
         {
-            "ok": size.ok, "reason": size.reason, "volume": size.volume, "volume_name": inst.volume_name,
+            "ok": size.ok,
+            "reason": None if size.ok else SIZE_TEXT.get(size.reason or "", "The size could not be worked out."),
+            "volume": size.volume, "volume_name": inst.volume_name,
             "budget": size.risk_budget, "cases": cases, "equity": a["equity"],
             "margin": size.notional / s.max_leverage, "notional": size.notional,
             "day_left_after": day_left - size.loss_at_stop, "open_left_after": open_left - size.loss_at_stop,

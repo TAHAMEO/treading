@@ -140,7 +140,7 @@ export function HomeScreen({ o }: { o: Overview }) {
       <div className="cols main-side">
         <div className="stack"><TrendWatch o={o} /><Range i={inst} job={o.job} /></div>
         <div className="stack">
-          <Panel title={account === "PAPER" ? "Paper account" : "Practice account"} help="paper" actions={<button className="btn sm" onClick={() => go("paper")}>Open</button>}>
+          <Panel title={account === "PAPER" ? "Paper account" : "Practice account"} help="paper" actions={<button className="btn sm" onClick={() => go("paper")}>See it</button>}>
             {empty ? <Empty action={<button className="btn solid" onClick={() => go("paper")}>Add starting money</button>}>This account is empty. Give it some pretend money to begin.</Empty> : <>
               <div className="hero num">{money(a.equity)}</div><p className="small muted">USD now, open trades included. Open result <Result value={a.floating} />. At risk {money(a.open_risk)}.</p></>}
           </Panel>

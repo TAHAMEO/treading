@@ -12,8 +12,8 @@ export const Fragment = ReactFragment;
 const SPOKEN = ["aria-label", "title", "placeholder", "alt"] as const;
 type Props = Record<string, unknown>;
 
-function spoken(type: unknown, props: Props): Props {
-  if (language() === "en" || (typeof type !== "string" && type !== ReactFragment) || type === "pre" || type === "textarea") return props;
+export function spoken(type: unknown, props: Props): Props {
+  if (language() === "en" || (typeof type !== "string" && type !== ReactFragment) || type === "pre" || type === "textarea" || props["translate"] === "no") return props;
   const out = { ...props };
   for (const k of SPOKEN) if (typeof out[k] === "string") out[k] = t(out[k]);
   if (typeof out["children"] === "string") out["children"] = t(out["children"]);

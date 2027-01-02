@@ -18,8 +18,8 @@ function Reply({ a }: { a: Answered }) {
   const go = useUi((s) => s.go);
   return (
     <motion.li className="reply" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={time.standard}>
-      <p className="question">{a.question}</p>
-      <div className="stack-2">{a.lines.map((x, i) => <p key={i}>{x}</p>)}</div>
+      <p className="question" translate="no">{a.question}</p>
+      <div className="stack-2">{a.lines.map((x, i) => <p key={i} translate="no">{x}</p>)}</div>
       {a.note && <p className="small muted">{a.note}</p>}
       {a.cards.length > 0 && <ul className="sources" aria-label="Where this comes from">{a.cards.map((c) => <li key={c.title}><button className="source" onClick={() => go(c.screen as Screen)}><span className="row"><FileText size={14} aria-hidden="true" /><strong>{c.title}</strong></span><span className="tiny muted">{c.source}, {atShort(c.ts)}</span></button><details><summary>The facts</summary><ul className="small plain">{c.facts.map((f, i) => <li key={i}>{f}</li>)}</ul></details></li>)}</ul>}
       <p className="tiny faint">{a.worded_by ? `Worded by ${a.worded_by} on this computer in ${String(a.seconds)} seconds. ` : "Ready sentences filled with your records. "}{a.shared}</p>
@@ -75,7 +75,7 @@ export function AskScreen({ o }: { o: Overview }) {
           <div className="stack">
             {asked.length === 0 && <Empty><MessageCircleQuestion size={28} aria-hidden="true" /><p>Ask in English or Roman Urdu. Every answer shows where it comes from.</p></Empty>}
             {asked.length > 0 && <ol className="talk">{asked.map((a) => <Reply key={`${String(a.ts)}${a.question}`} a={a} />)}</ol>}
-            <div className="row wrap" role="group" aria-label="Examples">{EXAMPLES[o.settings.language].map((x) => <button key={x} className="btn sm pill" disabled={busy} onClick={() => void ask(x)}>{x}</button>)}</div>
+            <div className="row wrap" role="group" aria-label="Examples">{EXAMPLES[o.settings.language].map((x) => <button key={x} className="btn sm pill" translate="no" disabled={busy} onClick={() => void ask(x)}>{x}</button>)}</div>
             {error && <Note tone="bad">{error}</Note>}
             <form className="row" onSubmit={submit}><div className="grow field"><input aria-label="Your question" maxLength={300} placeholder="Your question" value={text} onChange={(e) => setText(e.target.value)} /></div><button className="btn solid" disabled={busy || !text.trim()}><CornerDownLeft size={15} />{busy ? "Thinking" : "Ask"}</button></form>
             <div ref={end} />

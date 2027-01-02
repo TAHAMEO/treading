@@ -181,7 +181,7 @@ export interface RiskPlan { risk: number; days: number; reached: number; lost_ha
 export interface BoldPlan { market: string; at: string; stop: number; side: string; days: number; reached: number; empty: number; average: number }
 export interface ChallengeRow { id: number; started_ts: number; ended_ts: number | null; start: string; goal: string; final: string | null; ending: string | null }
 export interface Challenge {
-  now: number; current: ChallengeRow | null; past: ChallengeRow[]; on: boolean; risk_pct: string; fits: { name: string; risk: number }[]; paper: Paper;
+  now: number; current: ChallengeRow | null; past: ChallengeRow[]; on: boolean; risk_pct: string; fits: { name: string; risk: number }[]; paper: Paper; left_out: { ts: number; what: string; text: string } | null;
   measured: { first_day: number; last_day: number; start: number; goal: number; fair_limit: number; plans: RiskPlan[]; bold: BoldPlan[]; bold_all: { tries: number; reached: number; empty: number }; slow: { risk: number; early: number; middle: number; late: number; year: number }[] };
 }
 export interface Backups { copies: { name: string; bytes: number; ts: number }[]; waiting: boolean; newest_ts: number | null }

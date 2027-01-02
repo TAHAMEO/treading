@@ -201,7 +201,7 @@ class Duties:
             "limits": "Learned from few years. It has to beat the champion live before it may speak.",
         }  # fmt: skip
         registry.add(self.e.db, name, body, about, now)
-        return f"Made {name} from {', '.join(found)}. It now has to prove itself.e."
+        return f"Made {name} from {', '.join(found)}. It now has to prove itself."
 
 
 def duel(db: sqlite3.Connection) -> dict[str, Any]:

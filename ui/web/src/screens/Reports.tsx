@@ -39,7 +39,7 @@ function Body({ d }: { d: Report }) {
           </div>
         </Panel>
         <div className="stack">
-          <Panel title="Khulasa"><ul className="plain">{d.urdu.map((x) => <li key={x}>{x}</li>)}</ul></Panel>
+          <Panel title="Khulasa"><ul className="plain">{d.urdu.map((x) => <li key={x} lang="ur-Latn" translate="no">{x}</li>)}</ul></Panel>
           {d.to_do.length > 0 && <Panel title="What to look at"><ul className="plain">{d.to_do.map((x) => <li key={x}>{x}</li>)}</ul></Panel>}
           {d.missing.length > 0 && <Panel title="What is missing"><ul className="plain small">{d.missing.map((x) => <li key={x}>{x}</li>)}</ul></Panel>}
         </div>

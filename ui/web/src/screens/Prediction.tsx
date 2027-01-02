@@ -27,7 +27,7 @@ function Lean({ h }: { h: Horizon }) {
   const up = h.up > 0.5;
   const sure = Math.max(h.up, 1 - h.up);
   const Icon = up ? ArrowUp : ArrowDown;
-  return <p className="row"><Icon size={16} className={up ? "up" : "down"} aria-hidden="true" /><span>{sure < 0.52 ? "Almost a coin flip: " : sure < 0.56 ? "Leans a little " : "Leans "}<strong className={up ? "up" : "down"}>{up ? "up" : "down"}</strong>, <strong className="num">{share(sure)}</strong> against <span className="num">{share(1 - sure)}</span></span></p>;
+  return <p className="row nowrap"><Icon size={16} className={up ? "up" : "down"} aria-hidden="true" /><span><span>{sure < 0.52 ? "Almost a coin flip:" : sure < 0.56 ? "Leans a little" : "Leans"}</span> <strong className={up ? "up" : "down"}>{up ? "up" : "down"}</strong>, <strong className="num">{share(sure)}</strong> against <span className="num">{share(1 - sure)}</span></span></p>;
 }
 
 function Card({ h, now, decimals }: { h: Horizon; now: number; decimals: number }) {
